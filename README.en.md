@@ -5,28 +5,20 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <strong>English</strong> · <a href="#build-from-source">Build from source</a> · <a href="./assets/readme/demo.png">View screenshot</a>
+  <a href="./README.md">简体中文</a> · <strong>English</strong> · <a href="#try-it-out">Try it out</a> · <a href="#build-from-source">Build from source</a> · <a href="./assets/readme/demo.png">View screenshot</a>
 </p>
+
+<p align="center">
+  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.1.0/Xiaohui-0.1.0-arm64.dmg">Download for Mac · 0.1.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.1.0">Release notes &amp; checksums</a>
+</p>
+
+Requires Apple silicon and macOS 15 or later. Open the DMG and drag Xiaohui into Applications. This build is ad hoc signed and has not been notarized by Apple.
 
 <img src="./assets/readme/demo.gif" width="100%" alt="Voice Studio shows how to select a recording, confirm consent, fine-tune locally and compare the same line with and without fine-tuning">
 
 <p align="center">Voice Studio compares two takes of the same line. This silent demo shows the real interface with simulated data and timing.</p>
 
 [Welcome screen](./assets/readme/welcome.png) · [Managing two concurrent group chats](./assets/readme/chats.png)
-
-## Build from source
-
-You’ll need an **Apple silicon Mac running macOS 15 or later**, Xcode Command Line Tools, Python 3.12, Node.js 24, pnpm 11 and stable Rust.
-
-From the repository root, build and open the app.
-
-```bash
-bash scripts/build-mac.sh &&
-  cd src-tauri/target/release/bundle &&
-  open macos/Xiaohui.app
-```
-
-The build also creates a locally signed DMG in `src-tauri/target/release/`. The app has not been notarized by Apple.
 
 ## Try it out
 
@@ -75,6 +67,20 @@ Follow the [style and voice guide](./docs/TRAINING.md) or give one of these prom
 [Create a style card](./docs/prompts/style.md) · [Write a recording script](./docs/prompts/record.md) · [Review replies and voice samples](./docs/prompts/review.md)
 
 To use a style card, select a chat in **微信自动回复**, expand **我的聊天方式** (My chat style) and paste the JSON. Preview the changes before applying them to that chat. Your examples guide the model through context without retraining it.
+
+## Build from source
+
+You’ll need an **Apple silicon Mac running macOS 15 or later**, Xcode Command Line Tools, Python 3.12, Node.js 24, pnpm 11 and stable Rust.
+
+From the repository root, build and open the app.
+
+```bash
+bash scripts/build-mac.sh &&
+  cd src-tauri/target/release/bundle &&
+  open macos/Xiaohui.app
+```
+
+The build also creates a locally signed DMG in `src-tauri/target/release/`. The app has not been notarized by Apple.
 
 ---
 
