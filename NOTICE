@@ -1,0 +1,16 @@
+Xiaohui
+Copyright 2026 Xiaohui Contributors
+
+The original project code and documentation are licensed under the
+Apache License, Version 2.0. See LICENSE.
+
+The bundled reference recording in scripts/voice/qingyu.wav is a trimmed,
+level-adjusted excerpt of voice-donations/3973.wav from the Kyutai Unmute
+Voice Donation Project, released under CC0 1.0. Four additional qingyu-*
+WAV files are synthesized examples. See scripts/voice/VOICE.md for
+provenance, modifications, checksums and links.
+
+Voice model checkpoints are downloaded separately at the user's request.
+The upstream models, libraries, runtimes and audio drivers retain their
+respective terms. Third-party names identify compatible products only.
+Xiaohui is an independent project and is not affiliated with WeChat.
