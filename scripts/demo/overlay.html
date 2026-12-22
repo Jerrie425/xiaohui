@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>小回 · 声音工作室演示</title>
+<style>
+  body { margin:0; color:#636367; background:#f5f5f7;
+    font:500 15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
+  iframe { display:block; width:100%; height:calc(100vh - 56px); border:0; }
+  footer { height:55px; display:flex; align-items:center; gap:17px; padding:0 30px;
+    white-space:nowrap; border-top:1px solid #d2d2d7; }
+  b { display:flex; align-items:center; gap:8px; font-weight:inherit; }
+  i { font:600 13px/22px -apple-system,sans-serif; border-radius:50%;
+    background:#e5e5ea; width:22px; text-align:center; color:#515154; }
+  .current { color:#0066cc; font-weight:600; }
+  .current i { background:#0071e3; color:white; }
+  em { width:28px; height:1px; background:#c7c7cc; }
+  small { margin-left:auto; font-size:13px; letter-spacing:.3px; }
+  #pointer,#ring { position:fixed; left:0; top:0; pointer-events:none; }
+  #pointer { filter:drop-shadow(0 1px 2px #0003); }
+  #ring { width:34px; height:34px; border-radius:50%; background:#007aff24;
+    box-shadow:0 0 0 2px #0071e3; transform-origin:center; }
+</style>
+<!-- Keep recording annotations outside the application viewport. -->
+<iframe name="app" title="声音工作室" src="/"></iframe>
+<footer>
+  <b><i>1</i>导入录音</b><em></em><b><i>2</i>本机微调</b><em></em>
+  <b><i>A</i>仅参考音</b><em></em><b><i>B</i>微调后</b>
+  <small>模拟演示 · 已加速</small>
+</footer>
+<div id="ring"></div>
+<svg id="pointer" width="24" height="28" viewBox="0 0 24 28">
+  <path d="M3 2L3.8 22 9 17.5 13.3 26 18 23.6 13.7 15 21 14.6Z"
+    stroke="white" stroke-linejoin="round" stroke-width="1.9" fill="#151516"/>
+</svg>
+<script>
+  const ring = document.querySelector("#ring"), pointer = document.querySelector("#pointer");
+  const started = new WeakMap();
+  function demoFrame({x, y, stage, pulse, time}) {
+    document.querySelectorAll("b").forEach((node, i) => node.classList.toggle("current", i === stage));
+    pointer.style.transform = `translate(${x-3}px,${y-2}px)`;
+    ring.style.transform = `translate(${x-17}px,${y-17}px) scale(${.32 + pulse})`;
+    ring.style.opacity = pulse < 0 ? 0 : 1 - pulse;
+    const app = document.querySelector("iframe").contentWindow;
+    for (const a of app.document.getAnimations()) {
+      if (a instanceof app.CSSTransition) a.finish();
+      else if (a instanceof app.CSSAnimation) {
+        if (!started.has(a)) started.set(a, time);
+        a.pause();
+        a.currentTime = time - started.get(a);
+      }
+    }
+  }
+</script>
+</html>

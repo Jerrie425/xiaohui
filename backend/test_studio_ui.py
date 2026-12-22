@@ -1,0 +1,172 @@
+"""Headless tests of Voice Studio. The test bridge never has a contact or API key."""
+
+import json
+from pathlib import Path
+import socket
+import sys
+import threading
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from playwright.sync_api import sync_playwright, expect
+import pytest
+import uvicorn
+
+BRIDGE = """
+window.ops=[];
+const sid="v_"+"a".repeat(32);
+const studio={installed:false,busy:false,selection:{},job:{stage:"idle"},voices:[]};
+window.__TAURI_INTERNALS__={invoke:async (cmd,args)=>{
+  if(cmd==="connect")return window.connection;
+  if(cmd==="clipboard"){window.copied=args.value;return "已复制";}
+  if(cmd!=="wechat")return;
+  const payload=JSON.parse(args.payload);
+  window.ops.push(payload);
+  const {op}=payload;
+  if(op==="studioPick"){
+    studio.selection={seconds:91.4,count:2,label:"练习稿 · 星期六的早晨.wav",
+      peaks:Array.from({length:96},(_,i)=>Math.round(72*Math.sin(i*.2)**2+13))};
+    studio.job={stage:"idle"};
+  }
+  if(op==="studioClear")studio.selection={};
+  if(op==="studioInstall"){
+    studio.job={stage:"runtime",done:1,total:3};studio.busy=true;
+    setTimeout(()=>{studio.installed=true;studio.busy=false;studio.job={stage:"complete"}},250);
+  }
+  if(op==="studioStart"){
+    if(payload.consent!=="yes"||payload.files)throw Error("invalid import");
+    studio.job={stage:"training",done:32,total:140};studio.busy=true;
+    window.completeJob=()=>{
+      studio.busy=false;studio.selection={};studio.job={stage:"complete",id:sid};
+      studio.voices=[{id:sid,name:payload.name,seconds:83.6,created:1,clips:12,usable:true,mode:payload.mode,
+       metrics:{steps:140,parameters:178176,bestStep:120,baseline:0.95,validation:0.92}}];
+    };
+  }
+  if(op==="studioCancel"){
+    studio.busy=false;studio.job={stage:"cancelled"};
+  }
+  if(op==="studioDelete"){
+    if(payload.id!==sid)throw Error("wrong voice");
+    studio.voices=[];studio.job={stage:"idle"};
+  }
+  if(op==="listenDemo"){return "{}";}
+  if(!op.startsWith("studio"))throw Error("Unexpected bridge access");
+  return JSON.stringify(studio);
+}};
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Mac voice studio")
+def test_voice_studio(isolated_backend, tmp_path, monkeypatch, launch_ui):
+    a = isolated_backend
+    ui = Path(__file__).resolve().parents[1] / "dist"
+    app = FastAPI()
+    app.mount("/ui", StaticFiles(directory=ui, html=True))
+    app.mount("/assets", StaticFiles(directory=ui / "assets"))
+    app.mount("/", a.app)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    monkeypatch.setattr(a, "origins", [*a.origins, url])
+    server = uvicorn.Server(uvicorn.Config(app, log_level="critical"))
+    thread = threading.Thread(
+        target=server.run, kwargs={"sockets": [sock]}, daemon=True
+    )
+    thread.start()
+    try:
+        with sync_playwright() as pw:
+            chrome = launch_ui(pw)
+            page = chrome.new_page(viewport={"width": 1180, "height": 780})
+            page.set_default_timeout(5500)
+            errors = []
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.add_init_script(
+                "window.connection=" + json.dumps(f"{port} {a.token}") + ";" + BRIDGE
+            )
+            page.goto(url + "/ui/")
+
+            def btn(name, exact=True):
+                return page.get_by_role("button", name=name, exact=exact)
+
+            def shot(name):
+                page.screenshot(
+                    path=str(tmp_path / f"{name}.png"), animations="disabled"
+                )
+
+            btn("声音工作室").click()
+            expect(btn("安装语音包")).to_be_visible()
+            shot("install")
+            btn("AI 练习提示词").click()
+            for title, words in (
+                ("练说话口吻", "corrections"),
+                ("写录音稿", "盲测句"),
+                ("对比效果", "损失下降"),
+            ):
+                btn(title).click()
+                btn("复制提示词").click()
+                value = page.evaluate("window.copied")
+                assert (
+                    words in value
+                    and a.token not in value
+                    and "练习稿 · 星期六" not in value
+                )
+            page.get_by_text("查看提示词全文", exact=True).click()
+            shot("prompts")
+            btn("创建音色").click()
+            btn("安装语音包").click()
+            expect(btn("快速体验", False)).to_have_attribute("aria-pressed", "true")
+            shot("studio")
+            page.emulate_media(color_scheme="dark")
+            shot("studio-dark")
+            page.emulate_media(color_scheme="light")
+            btn("本机微调", False).click()
+            btn("选择本机录音", False).click()
+            page.get_by_label("音色名称").fill("晨风")
+            expect(btn("一键本机微调")).to_be_disabled()
+            page.get_by_label("这是我本人", exact=False).check()
+            expect(btn("一键本机微调")).to_be_enabled()
+            shot("tune")
+            for width in (680, 800, 920, 1180):
+                page.set_viewport_size(
+                    {"width": width, "height": 640 if width < 1180 else 780}
+                )
+                assert page.evaluate("""()=>{
+                    return [document.documentElement,...document.querySelectorAll(".studio-main,.studio-mode,.studio-submit,.studio-file")]
+                      .every(n=>n.scrollWidth<=n.clientWidth+1);
+                }""")
+                if width == 680:
+                    shot("compact")
+            btn("一键本机微调").click()
+            expect(btn("取消任务")).to_be_visible()
+            shot("progress")
+            btn("取消任务").click()
+            expect(page.get_by_text("任务已取消", exact=False)).to_be_visible()
+            btn("一键本机微调").click()
+            page.evaluate("window.completeJob()")
+            expect(btn("微调后")).to_be_visible()
+            page.get_by_text("查看训练结果", exact=True).click()
+            shot("compare")
+            btn("仅参考音").click()
+            btn("微调后").click()
+            demos = page.evaluate("ops.filter(v=>v.op==='listenDemo')")
+            assert [d["comparison"] for d in demos] == ["yes", "no"]
+            assert demos[0]["voice"] == demos[1]["voice"] == "v_" + "a" * 32
+            assert demos[0]["text"] == demos[1]["text"]
+            assert "练习稿 · 星期六" not in page.evaluate(
+                "JSON.stringify(localStorage)"
+            )
+            btn("删除音色").click()
+            btn("取消").click()
+            assert not page.evaluate("ops.some(v=>v.op==='studioDelete')")
+            btn("删除音色").click()
+            btn("确认删除").click()
+            expect(btn("一键本机微调")).to_be_disabled()
+            assert not page.evaluate(
+                "ops.some(v=>!v.op.startsWith('studio') && v.op!=='listenDemo')"
+            )
+            assert not errors
+            chrome.close()
+    finally:
+        server.should_exit = True
+        thread.join(5)

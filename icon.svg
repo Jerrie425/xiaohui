@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="glass" x1=".03" y1=".02" x2=".94" y2=".97">
+      <stop stop-color="#72e0fa"/><stop offset=".34" stop-color="#358cef"/>
+      <stop offset=".69" stop-color="#514adf"/><stop offset="1" stop-color="#b057ef"/>
+    </linearGradient>
+    <linearGradient id="light" x1=".22" y1="0" x2=".95" y2=".9">
+      <stop stop-color="#fff" stop-opacity=".79"/><stop offset=".76" stop-color="#fff" stop-opacity=".08"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="59" fill="url(#glass)"/>
+  <rect x="14" y="14" width="228" height="228" rx="57" stroke="url(#light)" stroke-width="3"/>
+  <path d="M13 155c69-67 104 24 154 7 34-11 52-65 76-81v104c0 34-24 58-58 58H71c-37 0-58-26-58-58Z" fill="#1d35cb" opacity=".2"/>
+  <path d="M51 102c0-28 24-50 53-50h48c29 0 53 22 53 50v31c0 28-24 51-53 51h-37l-39 24c-4 2-8-1-7-6l7-26c-15-9-25-25-25-43Z" fill="#fff"/>
+  <path d="M84 111v17m22-33v46m22-66v87m22-62v36m22-29v22" stroke="url(#glass)" stroke-width="12" stroke-linecap="round"/>
+</svg>
