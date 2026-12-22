@@ -5,28 +5,20 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="./README.en.md">English</a> · <a href="#从源码构建">从源码构建</a> · <a href="./assets/readme/demo.png">查看静态图</a>
+  <strong>简体中文</strong> · <a href="./README.en.md">English</a> · <a href="#先试一句">先试一句</a> · <a href="#从源码构建">从源码构建</a> · <a href="./assets/readme/demo.png">查看静态图</a>
 </p>
+
+<p align="center">
+  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.1.0/Xiaohui-0.1.0-arm64.dmg">下载 Mac 版 0.1.0（DMG）</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.1.0">版本说明与校验值</a>
+</p>
+
+适用于 Apple 芯片 Mac，需 macOS 15 或更高版本。打开 DMG，将 Xiaohui 拖入「应用程序」。此版本采用本地签名，尚未经过 Apple 公证。
 
 <img src="./assets/readme/demo.gif" width="100%" alt="声音工作室里选择录音、确认授权并在本机微调，再用同一句话对比仅参考音和微调后的效果">
 
 <p align="center">声音工作室 · 用同一句话对比微调前后的音色。演示采用真实界面和模拟数据，动图无声，进度仅作示意。</p>
 
 [首次启动界面](./assets/readme/welcome.png) · [同时管理两个群聊](./assets/readme/chats.png)
-
-## 从源码构建
-
-需要 **Apple 芯片 Mac 和 macOS 15 或更高版本**，以及 Xcode 命令行工具、Python 3.12、Node.js 24、pnpm 11 和 Rust 稳定版。
-
-在项目根目录构建并打开应用。
-
-```bash
-bash scripts/build-mac.sh &&
-  cd src-tauri/target/release/bundle &&
-  open macos/Xiaohui.app
-```
-
-构建后也会在 `src-tauri/target/release/` 生成本地签名的 DMG。应用尚未经过 Apple 公证。
 
 ## 先试一句
 
@@ -73,6 +65,20 @@ bash scripts/build-mac.sh &&
 [制作口吻卡](./docs/prompts/style.md) · [准备录音稿](./docs/prompts/record.md) · [复盘回复和试听效果](./docs/prompts/review.md)
 
 拿到口吻卡 JSON 后，在 **微信自动回复** 里选中会话，展开 **我的聊天方式**。粘贴 JSON，检查并预览后应用到该会话。口吻样例只用于生成回复时的上下文，不会重新训练聊天模型。
+
+## 从源码构建
+
+需要 **Apple 芯片 Mac 和 macOS 15 或更高版本**，以及 Xcode 命令行工具、Python 3.12、Node.js 24、pnpm 11 和 Rust 稳定版。
+
+在项目根目录构建并打开应用。
+
+```bash
+bash scripts/build-mac.sh &&
+  cd src-tauri/target/release/bundle &&
+  open macos/Xiaohui.app
+```
+
+构建后也会在 `src-tauri/target/release/` 生成本地签名的 DMG。应用尚未经过 Apple 公证。
 
 ---
 
