@@ -58,6 +58,7 @@ def verify():
 
         modules = [
             "backend/test_thread.py",
+            "backend/test_initiative.py",
             "backend/test_spoken.py",
             "backend/test_api.py",
             "backend/test_providers.py",
@@ -68,6 +69,7 @@ def verify():
             [
                 "backend/test_ui.py",
                 "backend/test_studio_ui.py",
+                "backend/test_quick_ui.py",
                 "backend/test_rooms_ui.py",
             ]
         )

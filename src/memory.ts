@@ -13,6 +13,8 @@ export type Ref = {
 export type Memory = { scope: string; turns: Ref[]; count: number };
 export type Limit = 10 | 100 | 1000 | 0;
 export type Policy = {
+  focus?: "mix" | "care" | "share";
+  topicOnly?: boolean;
   quiet?: number;
   daily: boolean;
   time: string;
@@ -159,7 +161,15 @@ export function readPreferences(key: string): Preferences {
       online: saved.online === true,
       relationship: saved.relationship || "熟人",
       split: saved.split !== false,
-      policy: { ...defaults, ...saved.policy },
+      policy: {
+        ...defaults,
+        ...saved.policy,
+        focus:
+          saved.policy?.focus === "share" || saved.policy?.focus === "care"
+            ? saved.policy.focus
+            : "mix",
+        topicOnly: saved.policy?.topicOnly !== false,
+      },
       examples:
         typeof saved.examples === "string"
           ? saved.examples.slice(0, 480)

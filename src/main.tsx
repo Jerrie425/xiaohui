@@ -53,6 +53,7 @@ import "./style.css";
 import "./polish.css";
 import "./update.css";
 import "./desk.css";
+import "./voice-tools.css";
 type Row = Record<string, any>;
 const pages = [
   "AI 聊天",

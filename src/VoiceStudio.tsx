@@ -1,4 +1,12 @@
 import { tr, statusText } from "./locale";
+import QuickVoice from "./QuickVoice";
+import {
+  useMeter,
+  Envelope,
+  WarmVoice,
+  VoiceReview,
+  type Clip,
+} from "./VoiceTools";
 import SpeechEditor from "./SpeechEditor";
 import { clearSpeech } from "./speech";
 import { useEffect, useRef, useState } from "react";
@@ -38,6 +46,7 @@ type StudioState = {
   };
   job: {
     stage: string;
+    mode?: string;
     done?: number;
     total?: number;
     id?: string;
@@ -122,6 +131,19 @@ function Progress({
 }) {
   const total = job.total || 1,
     done = job.done || 0;
+  const installing = ["runtime", "qingyu", "proofread"].includes(job.stage);
+  const sequence = installing
+    ? ["runtime", "qingyu", "proofread"]
+    : job.mode === "quick"
+      ? ["preparing", "transcribing", "saving"]
+      : ["preparing", "transcribing", "encoding", "training", "saving"];
+  const phases = installing
+    ? ["环境", "合成", "转写"]
+    : job.mode === "quick"
+      ? ["准备", "转写", "保存"]
+      : ["准备", "转写", "特征", "微调", "保存"];
+  const step = sequence.indexOf(job.stage);
+  const fraction = Math.min(1, Math.max(0, done / total));
   const amount = job.stage === "training" ? tr("步") : "";
   return (
     <div className="studio-progress" aria-live="polite">
@@ -138,7 +160,28 @@ function Progress({
           {tr("取消任务")}
         </button>
       </div>
-      <progress aria-label={tr("当前步骤进度")} value={done} max={total} />
+      {step >= 0 && (
+        <ol className="studio-steps">
+          {phases.map((phase, i) => (
+            <li
+              key={phase}
+              className={i < step ? "complete" : ""}
+              aria-current={i === step ? "step" : undefined}
+            >
+              {i < step ? <Check /> : <i />}
+              {tr(phase)}
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="studio-percent">
+        <progress
+          aria-label={tr("当前步骤进度")}
+          value={job.total ? done : undefined}
+          max={total}
+        />
+        {!!job.total && <b>{Math.floor(100 * fraction)}%</b>}
+      </div>
       <small>{tr("可以切换到其他页面。完成前请勿退出小回。")}</small>
     </div>
   );
@@ -146,6 +189,7 @@ function Progress({
 
 export default function VoiceStudio() {
   const [state, update] = useState<StudioState>();
+  const meter = useMeter();
   const [promptTab, initial] = useState(0);
   const [view, select] = useState("new"),
     [mode, method] = useState<"quick" | "tune">("quick");
@@ -162,6 +206,7 @@ export default function VoiceStudio() {
   const revision = useRef(0);
   const [retries, retry] = useState(0);
   function visit(item: string) {
+    meter.reset();
     select(item);
     warn("");
     remove(false);
@@ -237,8 +282,11 @@ export default function VoiceStudio() {
     }
     play(comparison ? "ref" : "full");
     warn("");
+    const id = meter.start();
+    let response: Clip | undefined;
     try {
-      await wx("listenDemo", {
+      response = await wx<Clip>("listenDemo", {
+        meter: id,
         voice: view,
         context: scene.trim(),
         text,
@@ -252,6 +300,7 @@ export default function VoiceStudio() {
           : "试听未成功。请检查扬声器和语音包，或试一句更短的台词。",
       );
     } finally {
+      meter.finish(id, response);
       play("");
     }
   }
@@ -463,11 +512,20 @@ export default function VoiceStudio() {
                     tr(" 秒")}
               </p>
               <div className="studio-landscape">
-                <Ribbon className={playing ? "pulsing" : ""} />
+                {meter.frame?.levels?.length ? (
+                  <Envelope clip={meter.frame} playing={!!meter.meter} />
+                ) : (
+                  <Ribbon className={playing ? "pulsing" : ""} />
+                )}
                 <span>
-                  {playing
-                    ? tr("正在合成或播放…")
-                    : tr("本机试听 · 不发送到微信")}
+                  {meter.frame?.seconds
+                    ? (playing ? tr("播放中") : tr("本机试听")) +
+                      " · " +
+                      meter.frame.seconds.toFixed(1) +
+                      " s"
+                    : playing
+                      ? tr("正在本机合成…")
+                      : tr("本机试听 · 不发送到微信")}
                 </span>
               </div>
               <div className="scene-choices">
@@ -483,6 +541,13 @@ export default function VoiceStudio() {
                     "啊，那你先缓一缓，我在听呢。",
                   ],
                   ["调侃", "你今天居然没迟到", "等下，什么叫居然啊？"],
+                  ["撒娇", "想听你再说一句", "好嘛，再陪我聊一会儿嘛。"],
+                  ["委屈", "怎么又不理我啦？", "哼，我等了你好久，你还笑我。"],
+                  [
+                    "认真",
+                    "开会具体几点开始？",
+                    "我把时间写在消息里了，你看一下。",
+                  ],
                   ["道别", "我先睡了，明天聊", "好，晚安，做个好梦。"],
                 ].map(([name, source, answer]) => (
                   <button
@@ -490,6 +555,7 @@ export default function VoiceStudio() {
                     aria-pressed={scene === source && sample === answer}
                     disabled={locked}
                     onClick={() => {
+                      meter.reset();
                       setScene(source);
                       setSample(answer);
                     }}
@@ -510,7 +576,10 @@ export default function VoiceStudio() {
                 maxLength={160}
                 disabled={locked}
                 value={scene}
-                onChange={(e) => setScene(e.target.value)}
+                onChange={(e) => {
+                  meter.reset();
+                  setScene(e.target.value);
+                }}
               />
               <label className="studio-label">
                 {tr("试听内容")}
@@ -522,9 +591,18 @@ export default function VoiceStudio() {
                 maxLength={90}
                 autoComplete="off"
                 value={sample}
-                onChange={(e) => setSample(e.target.value)}
+                onChange={(e) => {
+                  meter.reset();
+                  setSample(e.target.value);
+                }}
               />
               <div className="studio-buttons">
+                <WarmVoice
+                  key={view}
+                  voice={view}
+                  disabled={!ready || !voice.usable}
+                />
+                <QuickVoice initial={view} disabled={!ready || !voice.usable} />
                 {voice.mode === "tune" && (
                   <button
                     className="studio-alt"
@@ -545,6 +623,7 @@ export default function VoiceStudio() {
                 </button>
               </div>
               <SpeechEditor key={view} voice={view} locked={locked} />
+              <VoiceReview key={"review" + view} voice={view} />
               {voice.metrics && (
                 <details className="studio-metrics">
                   <summary>{tr("查看训练结果")}</summary>

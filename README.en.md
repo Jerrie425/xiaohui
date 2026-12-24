@@ -9,34 +9,35 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.3.0/Xiaohui-0.3.0-arm64.dmg">Download for Mac · 0.3.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.3.0">Release notes &amp; checksums</a>
+  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.4.0/Xiaohui-0.4.0-arm64.dmg">Download for Mac · 0.4.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.4.0">Release notes &amp; checksums</a>
 </p>
 
 Requires Apple silicon and macOS 15 or later. Open the DMG and drag Xiaohui into Applications. This build is ad hoc signed and has not been notarized by Apple.
 
-<img src="./assets/readme/demo.gif" width="100%" alt="Voice Studio shows how to select a recording, confirm consent, fine-tune locally and compare the same line with and without fine-tuning">
+<img src="./assets/readme/demo.gif" width="100%" alt="Import a recording, fine-tune locally, preview a comforting reply, then choose a simulated WeChat group and send a voice clip">
 
-<p align="center">Voice Studio compares two takes of the same line. This silent demo shows the real interface with simulated data and timing.</p>
+<p align="center">From a recording to a WeChat voice message. This silent capture uses the real interface, fictional chats and accelerated training.</p>
 
-[First launch](./assets/readme/welcome.png) · [Two live chats](./assets/readme/chats.en.png) · [Search a chat’s memory](./assets/readme/memory.png)
+[First launch](./assets/readme/welcome.png) · [Two chats running](./assets/readme/chats.en.png) · [Search a chat’s memory](./assets/readme/memory.png)
 
-## What’s new in 0.3.0
+## What’s new in 0.4.0
 
-**Home, Chats, Memory, Voice and Settings** cover the main workflow. Home shows active conversations, today’s replies and any deliveries that need review. Use the chat bubble in the toolbar to draft a message without sending it.
+**Send one voice message straight from Home.** Choose **Quick voice**, verify the WeChat recipient and group size, select a voice and type a line. Send it directly or listen first and send the exact take you heard. Synthesis runs on your Mac. You can use Quick voice without a chat model and it leaves auto-reply settings alone.
 
 | What you want to do | Where to start |
 | --- | --- |
-| Give each voice its own delivery | In Voice, select a profile and adjust pace, expression and take selection. Add pronunciations for tricky names. Previews and WeChat voice messages share the same settings. |
-| Remember who said what | Search Memory by phrase or filter by nickname, preference, recent event or shared joke. Pin a note to one member, set an expiry, and edit or remove it later. |
-| Get shorter or more thoughtful replies | Rate a recent reply or rewrite it as an example. Each chat has its own preferences. Undo up to three recent changes to statistics or ratings. |
-| Leave room for people to finish typing | Choose a reply pace in Chats. Xiaohui groups short bursts from one sender. Smart participation checks whether someone else has stepped in before sending. |
-| Draft a reply from a file | In AI Chat, attach a file and check the locally extracted text. Edit the excerpt and approve it for one generation with the selected model. |
+| Hear how a question differs from a joke or a reassuring reply | Select a voice card in **Voice**. Enter an incoming message to guide emphasis, a hesitation, a soft laugh or the end of a question. |
+| Give each voice its own delivery | In **Delivery and pronunciation**, adjust personality, mood, pauses, speed, expression and pronunciations. Automatic choices use the current context. |
+| Improve the next take | Rate previews and confirmed messages with **Like this take**, **Slower** or **More feeling**. Review or clear ratings in **Voice preferences**. |
+| Spend less time waiting | **Warm up** loads the local models in advance. Balanced mode can accept a strong first take after audio and transcription checks. Training shows the current stage, step and progress. |
+| Pick a reason to start a conversation | Enable proactive messages per chat. Check in on plans or share an idea about an interest. With memory, Xiaohui can skip an opener when there’s no good topic. It waits for a reply before reaching out again. |
+| Bring a video, recording or sticker into a draft | In **AI Chat**, add a file. Review the text, visual cues and time-coded speech before approving one request. |
 
 [Chat settings, proactive messages and delivery review](./docs/CHATS.en.md) · [Recording, fine-tuning and listening](./docs/TRAINING.md#english-guide)
 
 ## Try it out
 
-The interface is in Chinese. Look for the labels in bold.
+Switch between English and Simplified Chinese from the toolbar. The speech examples use Mandarin.
 
 ### Listen to a voice on your Mac
 
@@ -48,6 +49,12 @@ For voice cloning, use only your own voice or one you have permission to use. Vo
 
 - **Quick preview** uses a reference clip without training. Aim for 5–12 seconds of clear speech.
 - **Local fine-tuning** trains a LoRA adapter. Aim for 1–5 minutes of audio, with at least 30 seconds of usable speech and four distinct segments. Compare the same line using **Reference only** and **Fine-tuned**.
+
+### Send a single voice message
+
+Log into WeChat for Mac and allow Accessibility access. Set **BlackHole 2ch** as the microphone and leave output on your speakers. Allow WeChat to use its microphone. Direct chats also need Screen Recording access for message direction. **Preview** works without the virtual input.
+
+Open **Quick voice** in Home or Voice Studio. Choose a recent chat, check the recipient and enter up to 90 characters. The preview stays in memory for 90 seconds. Editing the line or changing the recipient or voice invalidates it. A draft, a changed conversation or an occupied input stops delivery. Check WeChat if the result is uncertain. Xiaohui will not automatically resend.
 
 ### Draft a reply
 
@@ -69,13 +76,14 @@ You can switch between text and voice in each chat. Sending voice messages requi
 
 ## Working with attachments
 
-Choose a local file up to 250 MB. Xiaohui extracts up to 4,000 characters on your Mac. A PDF can contribute its first 12 pages, a GIF up to three frames and a video up to six frames. For recordings, the first minute is analyzed for volume and pauses. A transcript is included when local speech recognition is available. Check names, dates and numbers before you use the result.
+Choose a local file up to 250 MB. Xiaohui extracts up to 4,000 characters on your Mac. Xiaohui reads up to 12 PDF pages and selects up to six frames from an animated sticker or nine from a video. It favors changing frames and merges repeated captions. The first minute of a recording or video soundtrack can include timing, pauses and an approximate local transcript when the voice pack is available. Check names, dates and numbers before you use the result.
 
 A separate experimental option in Chats reads visible images and stickers in new WeChat messages. It starts off, needs Screen Recording permission and skips ambiguous messages. Recognition can miss images or misread text. The original image stays on your Mac. Extracted text or labels can reach your model and appear in history.
 
 ## Where your data goes
 
 - **On your Mac**, Voice Studio keeps reference clips, voice profiles and tuning weights. Imported originals remain where you selected them. API keys go in macOS Keychain. Chat history is stored in an unencrypted SQLite database.
+- **Voice feedback** keeps up to 64 ratings per voice locally. The review list holds up to 60 recent lines in memory across voices and clears on exit. Existing chat history is managed separately.
 - **Your model provider** receives the message and selected context. That can include WeChat voice transcripts, selected examples, an optional style summary, relevant notes and conversation memory. API charges may apply.
 - **Attachments** stay local. Only the approved extract is sent with a manual request. Changing the text or model requires approval again. A reply may quote content from the extract.
 - **Conversation memory** can cover the last 10, 100 or 1,000 messages, or you can turn it off. “All” makes every saved message in that chat eligible for retrieval. Recent and relevant messages take priority within the model’s context window.

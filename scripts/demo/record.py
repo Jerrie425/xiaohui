@@ -111,12 +111,12 @@ class Film:
         ):
             raise RuntimeError(f"Control unavailable: {selector}")
         self.move(target, steps)
-        self.frame(3)
+        self.frame(2)
         self.page.mouse.click(*self.pos)
         if stage is not None:
             self.stage = stage
-        for i in range(6):
-            self.frame(pulse=i / 6)
+        for i in range(4):
+            self.frame(pulse=i / 4)
 
     def close_loop(self):
         initial = (self.tmp / "0000.png").read_bytes()
@@ -133,37 +133,48 @@ class Film:
             self.frame()
 
     def record(self):
-        self.frame(18)
+        self.frame(14)
         self.pos = (SIZE[0] + 10, 130)
-        self.click(".studio-mode button:last-child", .67, .65, 14)
-        self.frame(10)
-        self.click(".studio-pick", .56, .70, 11)
+        self.click(".studio-mode button:last-child", .67, .65, 10)
+        self.frame(5)
+        self.click(".studio-pick", .56, .70, 8)
         self.app.locator(".studio-file").wait_for()
-        self.frame(9)
-        self.click("#voice-display-name", .2, .58, 12)
+        self.frame(5)
+        self.click("#voice-display-name", .2,.58,8)
         for char in "雨后散步":
             self.page.keyboard.insert_text(char)
-            self.frame(3)
-        self.click(".studio-check input", steps=9)
-        self.frame(12)
+            self.frame(2)
+        self.click(".studio-check input", steps=7)
+        self.frame(6)
         self.click(".studio-submit .primary", .72, .73, 8, stage=1)
         self.app.locator(".studio-progress").wait_for()
-        self.move((SIZE[0] + 12, 538), 14)
-        self.app.locator(".studio-progress progress").wait_for()
-        for _ in range(51):
-            self.frame()
+        self.move((SIZE[0]+12,530),10)
+        for _ in range(58): self.frame()
         self.app.locator(".studio-success").wait_for()
-        self.stage = 2
-        self.frame(18)
-        for i, selector in enumerate((".studio-alt", ".studio-buttons .primary")):
-            self.click(selector, .78, .71, 15 if not i else 10, stage=i + 2)
-            self.app.locator(".studio-landscape .pulsing").wait_for()
-            for _ in range(28):
-                self.frame()
-            self.frame(6)
-        self.move((SIZE[0] + 12, 590), 14)
-        self.frame(20)
+        self.stage=2
+        self.frame(10)
+        self.click(".scene-choices button:nth-child(2)",steps=9)
+        self.click(".studio-buttons .primary", steps=10)
+        for _ in range(30):self.frame()
+        self.frame(7)
         self.frame(still=True)
+        self.click(".studio-buttons .quick-action",steps=9,stage=3)
+        self.app.locator(".quick-chats button").wait_for()
+        self.frame(7)
+        self.click(".quick-chats button", steps=10)
+        self.frame(6)
+        self.click(".quick-script textarea",steps=6)
+        for part in ("雨停啦，","要不要一起","出去走走？"):
+            self.page.keyboard.insert_text(part)
+            self.frame(4)
+        self.click(".quick-footer button:first-child",steps=7)
+        for _ in range(31): self.frame()
+        self.frame(6)
+        self.click(".quick-footer .primary",steps=7)
+        self.frame(5)
+        self.app.locator(".quick-success").wait_for()
+        self.move((SIZE[0]+12,550),8)
+        self.frame(19)
         self.close_loop()
 
 
@@ -184,7 +195,7 @@ def encode(tmp, count):
         if (movie.size != SIZE or movie.info["loop"] != 0 or duration != count * TICK
                 or not 10000 <= duration <= 22000 or gif.stat().st_size > 5_000_000
                 or ImageChops.difference(start, movie.convert("RGB")).getbbox()):
-            raise RuntimeError("GIF size, duration or loop check failed")
+            raise RuntimeError(f"GIF check failed: {movie.size}, {duration}ms, {gif.stat().st_size} bytes, {count} frames")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     for name in ("demo.png", "demo.gif"):
         shutil.copyfile(tmp / name, OUTPUT / name)
@@ -206,9 +217,8 @@ def main():
             movie.record()
             checks = movie.app.evaluate("demoChecks")
             previews = checks["previews"]
-            if (errors or checks["errors"] or [p[0] for p in previews] != ["yes", "no"]
-                    or previews[0][1] != previews[1][1]):
-                raise RuntimeError(f"Check browser fixture and A/B previews: {errors} {checks['errors']}")
+            if (errors or checks["errors"] or [p[0] for p in previews] != ["no"] or checks["sent"]!=1):
+                raise RuntimeError(f"Check the offline preview and delivery fixture: {errors} {checks['errors']}")
             browser.close()
         encode(tmp, movie.n)
 

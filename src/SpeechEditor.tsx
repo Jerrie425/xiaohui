@@ -37,6 +37,25 @@ export default function SpeechEditor({
   const present = value.lexicon.some(([k]) => k === source);
   const ok =
     validReading([source, target]) && (present || value.lexicon.length < 16);
+  const personas = {
+    auto: "自然",
+    gentle: "温柔",
+    lively: "活泼",
+    wry: "幽默",
+    calm: "沉稳",
+  };
+  const feelings = {
+    auto: "随内容",
+    happy: "开心",
+    hurt: "委屈",
+    tease: "调侃",
+    cute: "撒娇",
+    serious: "认真",
+    care: "安慰",
+    ask: "反问",
+    think: "犹豫",
+  };
+  const pauses = { auto: "随内容", breath: "留出换气", connected: "连贯" };
   const pacing = { auto: "随内容", easy: "舒缓", brisk: "轻快" };
   const tones = { auto: "随内容", restrained: "克制", expressive: "生动" };
   const quality = { balanced: "平衡", fast: "优先速度", best: "多挑一遍" };
@@ -46,7 +65,8 @@ export default function SpeechEditor({
         <AudioLines />
         {tr("说话方式与读音")}
         <span>
-          {tr(pacing[value.pace])} · {tr(quality[value.quality])}
+          {tr(personas[value.persona ?? "auto"])} ·{" "}
+          {tr(feelings[value.feeling ?? "auto"])} · {tr(pacing[value.pace])}
         </span>
         <ChevronDown />
       </summary>
@@ -54,6 +74,9 @@ export default function SpeechEditor({
         <div className="speech-controls">
           {(
             [
+              ["persona", "声音性格", personas],
+              ["feeling", "偏好情绪", feelings],
+              ["pause", "停顿", pauses],
               ["pace", "语速", pacing],
               ["tone", "情绪表现", tones],
               ["quality", "候选筛选", quality],
@@ -63,7 +86,7 @@ export default function SpeechEditor({
               {tr(title)}
               <select
                 aria-label={tr(title)}
-                value={value[k]}
+                value={value[k] ?? "auto"}
                 onChange={(e) => change({ [k]: e.target.value })}
               >
                 {Object.entries(items).map(([id, label]) => (
@@ -77,7 +100,7 @@ export default function SpeechEditor({
         </div>
         <small>
           {tr(
-            "只保存在这台 Mac，试听和所有使用这个音色的会话都会采用。语速和情绪是生成偏好。",
+            "设置只保存在本机，适用于该音色的试听和发送。遇到难过或严肃的话题，小回会收起玩笑语气。",
           )}
         </small>
         {value.quality !== "balanced" && (
@@ -158,7 +181,15 @@ export default function SpeechEditor({
         {failed && <small role="alert">{tr("无法保存读音设置")}</small>}
         <button
           className="reset-reading"
-          onClick={() => change({ ...standard, lexicon: value.lexicon })}
+          onClick={() =>
+            change({
+              ...standard,
+              lexicon: value.lexicon,
+              persona: undefined,
+              feeling: undefined,
+              pause: undefined,
+            })
+          }
         >
           {tr("恢复默认语气和速度")}
         </button>

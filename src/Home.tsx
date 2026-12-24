@@ -8,6 +8,7 @@ import {
   ArrowRight,
   SlidersHorizontal,
 } from "lucide-react";
+import QuickVoice from "./QuickVoice";
 import { Ribbon } from "./Ribbon";
 import { day } from "./schedule";
 import { t } from "./locale";
@@ -127,6 +128,7 @@ export default function Home({
                 {t("恢复已暂停会话")}
               </button>
             )}
+            <QuickVoice />
             <button className="text-link" onClick={() => open(8)}>
               {t("试试声音")}
               <ChevronRight />

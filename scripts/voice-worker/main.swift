@@ -13,6 +13,10 @@ let fake=work.appendingPathComponent("fake.py")
 try """
 import sys,time
 for job in sys.stdin.buffer:
+    if job==b"warm\\n":
+        sys.stdout.buffer.write((5).to_bytes(4,"big")+b"READY")
+        sys.stdout.buffer.flush()
+        continue
     if job==b"hang\\n":time.sleep(3)
     if job==b"exit\\n":sys.exit(0)
     n=9007 if job!=b"corrupt\\n" else 9000000
@@ -23,6 +27,12 @@ func request(_ s:String, permitted:Bool=true)throws->Data{
     try pipe.frame(Data(s.utf8),python:python,script:fake,root:work,environment:["HOME":work.path],
                    permitted:{ permitted },timeout:0.75)
 }
+let loaded=try pipe.frame(Data("warm".utf8),python:python,script:fake,root:work,environment:["HOME":work.path],warming:true,permitted:{true},timeout:1)
+precondition(loaded.isEmpty)
+let wrongFrame=try? request("warm")
+precondition(wrongFrame==nil)
+let wrongWarm=try? pipe.frame(Data("ok".utf8),python:python,script:fake,root:work,environment:["HOME":work.path],warming:true,permitted:{true},timeout:1)
+precondition(wrongWarm==nil)
 for name in ["ok","ok","corrupt","ok","exit","ok","hang","ok","stop"] {
     let ok = name=="ok"
     do {let bytes=try request(name,permitted:name != "stop");precondition(ok && bytes.count==9007)}

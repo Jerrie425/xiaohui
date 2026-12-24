@@ -504,6 +504,8 @@ function Room(
       });
       if (!valid()) return;
       context.speech = speech;
+      if (speech === "always")
+        void wx("warmVoice", { voice: context.speaker }).catch(() => {});
       setPrefs((prev) => ({ ...prev, speech }));
       // A room running without memory must leave its previous history intact.
       persist(
@@ -555,6 +557,8 @@ function Room(
         return;
       }
       arming.current = false;
+      if (prefs.speech === "always")
+        void wx("warmVoice", { voice: prefs.speaker }).catch(() => {});
       const context: Session = {
         ...prefs,
         key: target.memoryId,
@@ -1348,6 +1352,57 @@ function Room(
                         </>
                       )}
                     </div>
+                    {enabled && (hello || policy.daily || policy.idle) && (
+                      <>
+                        <label>
+                          {tr("主动话题")}
+                          <select
+                            aria-label={tr("主动话题")}
+                            value={policy.focus ?? "mix"}
+                            onChange={(e) =>
+                              edit({
+                                policy: {
+                                  ...policy,
+                                  focus: e.target.value as
+                                    "mix" | "care" | "share",
+                                },
+                              })
+                            }
+                          >
+                            <option value="mix">
+                              {tr("按近况和兴趣选择")}
+                            </option>
+                            <option value="care">{tr("只关心近期计划")}</option>
+                            <option value="share">
+                              {tr("只分享兴趣点子")}
+                            </option>
+                          </select>
+                        </label>
+                        {(hello || policy.daily) &&
+                          (policy.focus ?? "mix") === "mix" && (
+                            <label className="consent">
+                              <input
+                                type="checkbox"
+                                checked={policy.topicOnly !== false}
+                                onChange={(e) =>
+                                  edit({
+                                    policy: {
+                                      ...policy,
+                                      topicOnly: e.target.checked,
+                                    },
+                                  })
+                                }
+                              />
+                              {tr("没有合适的话题就不开场")}
+                            </label>
+                          )}
+                        <small>
+                          {tr(
+                            "只从本会话选定的记忆中挑选话题。群聊限共同活动，续聊不催回复。",
+                          )}
+                        </small>
+                      </>
+                    )}
                     {(policy.daily || policy.idle) && (
                       <label>
                         {tr("最近有消息时暂缓主动聊天")}

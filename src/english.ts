@@ -1,5 +1,130 @@
 // Interface copy only. Conversation content and prompt data never go through this table.
 export const english: Readonly<Record<string, string>> = {
+  主动话题: "Conversation starters",
+  按近况和兴趣选择: "Plans and interests",
+  只关心近期计划: "Check in on plans",
+  只分享兴趣点子: "Share ideas about hobbies",
+  没有合适的话题就不开场: "Skip when there is no relevant topic",
+  "只从本会话选定的记忆中挑选话题。群聊限共同活动，续聊不催回复。":
+    "Uses only the selected memory for this chat. Group suggestions are limited to shared activities. No nudges for a reply.",
+  "没有适合接着聊的话题，本次跳过":
+    "Skipped because there was no good thread to continue.",
+  视频画面与音轨: "Video frames and audio",
+  "按时间提取最多 9 个画面，音轨取前 60 秒。只会分享下方文字。":
+    "Up to 9 frames in order and the first 60 seconds of audio. Only the text below will be shared.",
+  "本机分析前 60 秒，时间段为近似位置。":
+    "The first 60 seconds are analyzed locally. Timestamps are approximate.",
+  "按顺序选取最多 6 个画面，重复文字会合并。":
+    "Up to 6 frames in order. Repeated text is merged.",
+  快捷语音: "Quick voice",
+  "只发这一条，不开启自动回复。": "Send once. Auto-reply stays unchanged.",
+  筛选微信会话: "Filter WeChat chats",
+  筛选当前列表里的单聊或群聊: "Find a chat or group on this page",
+  微信最近会话: "Recent WeChat chats",
+  上一页: "Previous page",
+  下一页: "Next page",
+  刷新会话: "Refresh chats",
+  "本页没有匹配的会话。可以翻页，或在微信里打开对话再刷新。":
+    "No matches here. Try another page, or open the chat in WeChat and refresh.",
+  "正在核对收件人…": "Verifying recipient…",
+  "正在读取微信会话…": "Loading chats…",
+  收件人: "Recipient",
+  更换: "Change",
+  发送音色: "Voice to send",
+  要发送的语音内容: "Voice message",
+  "写下想说的话…": "What would you like to say?",
+  "试听已就绪。发送时会使用刚才听到的录音。":
+    "Ready to send the exact clip you just heard.",
+  "仅限一行可朗读的文字，请移除密钥、口令和特殊符号。":
+    "Use one line of speakable text. Remove keys, passwords and special characters.",
+  "请把空闲的 BlackHole 2ch 设为麦克风，扬声器保持正常输出。":
+    "Select an idle BlackHole 2ch as your input. Keep your speakers as the output.",
+  重新检查: "Check again",
+  已确认发出一条微信语音: "WeChat voice message sent",
+  完成: "Done",
+  "正在试听…": "Previewing…",
+  重新试听: "Play again",
+  先试听: "Preview",
+  "正在发送…": "Sending…",
+  "无法核实发送结果。请在微信检查，本次不会重发。":
+    "Delivery unconfirmed. Check WeChat. This message will not be retried.",
+  "暂时无法连接微信，请检查辅助功能权限。":
+    "Could not reach WeChat. Check Accessibility permissions.",
+  "微信里有草稿，已停止。请先处理草稿。":
+    "Paused because this chat has a draft. Check it in WeChat.",
+  "会话有新消息，请查看后重新决定。":
+    "New messages arrived. Review the chat before sending.",
+  "微信当前不可用，本次没有发送。": "WeChat is unavailable. Nothing was sent.",
+  "请选择会话和音色，输入 1 至 90 个可朗读的字符。":
+    "Select a chat and voice, then enter 1 to 90 speakable characters.",
+  "请重新选择收件人，每次选择只能发送一条语音。":
+    "Select the recipient again. Each selection can send only one voice message.",
+  "请等待本次语音处理完成。": "Wait for the current voice message to finish.",
+  "正在读取这个会话，请稍后再发送。":
+    "This chat is being read. Try again in a moment.",
+  "语音未发送，请检查微信的录音权限和虚拟麦克风。":
+    "Nothing sent. Check WeChat microphone access and the virtual input.",
+  "语音格式异常，请重新生成。": "Invalid audio. Generate a new clip.",
+  "请把语音控制在 40 秒以内。": "Keep the voice message under 40 seconds.",
+  "语音为空，请重新生成。": "Empty audio. Generate a new clip.",
+  "无法载入语音。": "Could not load audio.",
+  "试听已过期或设置已更改，请重新试听。":
+    "Preview expired or settings changed. Preview again.",
+  喜欢这版: "Like this take",
+  慢一点: "Slower",
+  快一点: "Faster",
+  更有感情: "More feeling",
+  收一点: "Subtler",
+  多停顿: "More pauses",
+  更连贯: "Smoother",
+  "提前载入本机合成和转写模型，空闲约两分钟后释放。":
+    "Load speech and transcription models locally. They unload after about two idle minutes.",
+  正在预热: "Warming up",
+  已预热: "Warmed up",
+  预热音色: "Warm up",
+  "预热失败，请检查语音包和可用内存。":
+    "Warm-up failed. Check the voice pack and available memory.",
+  "正在合成其他语音，请稍后再预热。":
+    "Another clip is rendering. Try again shortly.",
+  评价这条语音: "Rate this clip",
+  试听: "Preview",
+  已发送: "Sent",
+  未能保存评价: "Could not save feedback",
+  声音偏好: "Voice preferences",
+  次评价: "ratings",
+  "下次合成会参考相似语境的评价。手动设置优先，再点一次可撤销。":
+    "Similar contexts inform future clips. Manual settings take priority. Click a rating again to undo it.",
+  "每个音色最多保留 64 次偏好。最近台词仅在本次运行中可见，退出即清除。":
+    "Up to 64 ratings per voice. Recent lines are visible in this session and cleared when you quit.",
+  查看更多语音: "Show more clips",
+  确认清空评价: "Confirm removal",
+  清空本音色评价: "Clear this voice’s ratings",
+  未能清空评价: "Could not clear ratings",
+  自然: "Natural",
+  温柔: "Gentle",
+  活泼: "Lively",
+  幽默: "Wry",
+  沉稳: "Calm",
+  开心: "Happy",
+  委屈: "Hurt",
+  撒娇: "Playful",
+  认真: "Serious",
+  反问: "Incredulous",
+  犹豫: "Hesitant",
+  留出换气: "Allow breaths",
+  连贯: "Connected",
+  声音性格: "Voice personality",
+  偏好情绪: "Mood",
+  停顿: "Pauses",
+  "设置只保存在本机，适用于该音色的试听和发送。遇到难过或严肃的话题，小回会收起玩笑语气。":
+    "Saved on this Mac for previews and messages in this voice. Playfulness is toned down for serious or distressing topics.",
+  环境: "Runtime",
+  合成: "Synthesis",
+  转写: "Transcript",
+  准备: "Prepare",
+  特征: "Features",
+  播放中: "Playing",
+  "正在本机合成…": "Generating on this Mac…",
   图片与表情: "Pictures and stickers",
   "识别新图片和表情（实验性）": "Read new images and stickers (experimental)",
   "需要屏幕录制权限。只在本机分析新图片的可见区域，原图不保存、不上传。识别文字和画面标签会发给当前模型，并可能保存在历史中。发件人、方向或图片边界不明时跳过。":

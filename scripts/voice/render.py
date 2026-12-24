@@ -281,6 +281,7 @@ def prepare(text, context=""):
 # reference. Only signed bundle resources can act as demonstrations.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from profiles import ENGINE, read_profile
+import prosody
 
 DONATION = Path(__file__).with_name("qingyu.wav")
 DONATION_HASH = "029fac0dbefa89b0282d7252ec4f60abd15dceac530e523b872aa5f615f7f9c0"
@@ -346,6 +347,7 @@ def speech_options(raw):
     options = {
         key: raw[key] for key, values in allowed.items() if raw.get(key) in values
     }
+    options.update(prosody.options(raw))
     words = {}
     entries = raw.get("lexicon")
     if isinstance(entries, list):
@@ -503,10 +505,11 @@ def pacing_cost(line, mood, stats, options):
     ):
         return 0.0
     pace = options.get("pace")
+    weight = 0.16 if options.get("prefer_pace") else 0.11
     if pace == "easy":
-        return min(0.27, max(0, count / stats["seconds"] - 4.15) * 0.11)
+        return min(0.27, max(0, count / stats["seconds"] - 4.15) * weight)
     if pace == "brisk" and mood not in {"care", "soft", "think"}:
-        return min(0.27, max(0, 4.65 - count / stats["seconds"]) * 0.11)
+        return min(0.27, max(0, 4.65 - count / stats["seconds"]) * weight)
     return 0.0
 
 
@@ -547,6 +550,7 @@ def qingyu_settings(line, mood, attempt=0, reference=None, options=None):
             note = "日常聊天，" + tone
         else:
             note = f"像给朋友发语音一样，语速稍快，{tone}，语气自然"
+        note = prosody.direction(options or {}, attempt) or note
         preference = delivery_preferences(mood, options or {})
         if preference:
             note = (
@@ -555,7 +559,7 @@ def qingyu_settings(line, mood, attempt=0, reference=None, options=None):
                 + preference
             )
         args.update(instruct=note, cfg_value=2.3 if attempt or mood == "agree" else 2.0)
-    if attempt != 2:
+    if attempt != 2 and (options or {}).get("pause") != "breath":
         line = connected(line, mood)
     args["text"] = line if re.search(r"[。！!？?…]$", line) else line + "。"
     return args
@@ -681,6 +685,11 @@ def measure(x, rate):
         hz=float(mid),
         span=float(12 * np.log2(top / low)) if low else 0,
         gap=float(gaps.max(initial=0)),
+        rise=(
+            float(12 * np.log2(np.median(pitch[-10:]) / np.median(pitch[-26:-10])))
+            if len(pitch) >= 26
+            else 0.0
+        ),
         silence=float(gaps.sum() / duration),
         end=float(end_ratio),
         swing=float(20 * np.log10(high / np.percentile(rms[active], 25))),
@@ -836,6 +845,7 @@ def transcript_cost(line, heard):
         "口语感强",
         "日常聊天",
         *TONE.values(),
+        *prosody.MARKERS,
         *(text for _, text, _ in CUES.values()),
     ):
         part = match_text(token)
@@ -916,7 +926,11 @@ def select_take(model, line, mood, deadline, reference=None, options=None):
     options = options or {}
     selection = options.get("quality", "balanced")
     cadence = cadence_for(reference)
-    for attempt in range(4 if selection == "best" else 3):
+    for attempt in range(3 if selection == "fast" else 4):
+        # After three takes, only use the recovery budget for a genuinely
+        # poor result or when the user explicitly requested a full comparison.
+        if attempt == 3 and selection == "balanced" and (not best or best[0] < 0.55):
+            break
         now = time.monotonic()
         if attempt and now + max(3.0, longest * 1.25) > deadline:
             break
@@ -946,20 +960,25 @@ def select_take(model, line, mood, deadline, reference=None, options=None):
             total = (
                 cost
                 + words
+                # A neat pitch curve should not win over missing words.
+                + min(0.45, 3.0 * words)
+                + prosody.cost(line, mood, stats, options)
                 + pacing_cost(line, mood, stats, options)
                 + cadence_cost(line, mood, stats, cadence, options)
             )
             if cost + words < 1.15 and (best is None or total < best[0]):
                 best = (total, x, rate)
+                if selection == "balanced" and prosody.ready(
+                    line, stats, total, words, options
+                ):
+                    break
         longest = max(longest, time.monotonic() - now)
         if best is not None and selection == "fast" and best[0] < 0.32:
             break
         if (
             best is not None
             and selection == "balanced"
-            and (
-                (attempt >= 1 and best[0] < 0.32) or (len(line) > 32 and best[0] < 0.13)
-            )
+            and (attempt >= 1 and best[0] < 0.32)
         ):
             break
     if best is None:
@@ -988,6 +1007,9 @@ def render(model, request, path, deadline=None):
 def write_take(model, request, path, deadline, reference):
     line, mood = prepare(request["text"], request.get("context", "")[:160])
     options = speech_options(request.get("speechOptions"))
+    line, mood, options = prosody.plan(
+        line, request.get("context", "")[:160], mood, options
+    )
     line = pronounce(line, options)
     x, rate = select_take(
         model,
@@ -1035,6 +1057,14 @@ class VoiceEngine:
 
         deadline = time.monotonic() + 49
         reference, weights = speaker_files(request)
+        if request.get("warm") is True:
+            self.select(weights)
+            checker()
+            # Populate the signal processing module cache without rendering
+            # audio, using a microphone or reading any conversation.
+            from scipy.signal import resample_poly
+
+            return b"READY"
         buf = io.BytesIO()
         write_take(self.select(weights), request, buf, deadline, reference)
         return buf.getvalue()
