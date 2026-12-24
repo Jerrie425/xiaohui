@@ -57,6 +57,16 @@ xcrun swiftc -target arm64-apple-macosx15.0 \
 "$checks/studio" "$engine"
 ```
 
+To exercise the voice worker without sending anything, use the same temporary folder and engine. The first invocation checks the pipe with synthetic fixtures. The second checks the installed model and reports synthesis time. Neither contacts WeChat.
+
+```bash
+xcrun swiftc -target arm64-apple-macosx15.0 \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift scripts/voice-worker/main.swift \
+  -o "$checks/voice-worker"
+"$checks/voice-worker" "$engine/python/bin/python3"
+"$checks/voice-worker" "$engine/python/bin/python3" "$HOME"
+```
+
 ## Packaging and documentation
 
 ```bash

@@ -7,7 +7,7 @@ use std::{
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager,
+    AppHandle, Emitter, Manager,
 };
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -110,6 +110,79 @@ async fn open_backup() -> Result<String, String> {
     }
     Ok(String::new())
 }
+fn tray_menu(
+    app: &AppHandle,
+    en: bool,
+    active: u32,
+    held: u32,
+    ready: bool,
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let label = |zh: &str, english: &str| {
+        if en {
+            english.to_string()
+        } else {
+            zh.to_string()
+        }
+    };
+    let item = |id: &str, title: String, enabled: bool| {
+        MenuItem::with_id(app, id, title, enabled, None::<&str>)
+    };
+    let home = item("xh_home", label("打开小回", "Open Xiaohui"), true)?;
+    let rooms = item(
+        "xh_rooms",
+        if en {
+            format!("Active chats · {active}")
+        } else {
+            format!("运行中的会话 · {active}")
+        },
+        true,
+    )?;
+    let pause = item(
+        "xh_pause",
+        label("暂停全部会话", "Pause all chats"),
+        active > 0,
+    )?;
+    let resume = item(
+        "xh_resume",
+        label("恢复刚才暂停的会话", "Resume paused chats"),
+        held > 0,
+    )?;
+    let text = item(
+        "xh_text",
+        label("当前会话改用文字", "Selected chat · Text"),
+        ready,
+    )?;
+    let voice = item(
+        "xh_voice",
+        label("当前会话改用语音", "Selected chat · Voice"),
+        ready,
+    )?;
+    let quit = item("xh_quit", label("退出小回", "Quit Xiaohui"), true)?;
+    let divider = tauri::menu::PredefinedMenuItem::separator(app)?;
+    let last = tauri::menu::PredefinedMenuItem::separator(app)?;
+    Menu::with_items(
+        app,
+        &[
+            &home, &rooms, &divider, &pause, &resume, &text, &voice, &last, &quit,
+        ],
+    )
+}
+
+#[tauri::command]
+fn tray_status(
+    app: AppHandle,
+    en: bool,
+    active: u32,
+    held: u32,
+    ready: bool,
+) -> Result<(), String> {
+    if let Some(tray) = app.tray_by_id("assistant") {
+        let menu = tray_menu(&app, en, active, held, ready).map_err(|_| "菜单栏不可用")?;
+        tray.set_menu(Some(menu)).map_err(|_| "菜单栏不可用")?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn desktop(
     app: AppHandle,
@@ -125,19 +198,11 @@ fn desktop(
         }
     }
     if tray && app.tray_by_id("assistant").is_none() {
-        let open = MenuItem::with_id(&app, "open", "打开助手", true, None::<&str>).unwrap();
-        let quit = MenuItem::with_id(&app, "quit", "退出", true, None::<&str>).unwrap();
-        let menu = Menu::with_items(&app, &[&open, &quit]).unwrap();
+        let menu = tray_menu(&app, false, 0, 0, false).map_err(|_| "菜单栏不可用")?;
         TrayIconBuilder::with_id("assistant")
             .icon(app.default_window_icon().unwrap().clone())
+            .tooltip("Xiaohui")
             .menu(&menu)
-            .on_menu_event(|app, event| {
-                if event.id.as_ref() == "quit" {
-                    app.exit(0)
-                } else {
-                    show(app)
-                }
-            })
             .build(&app)
             .map_err(|_| "托盘不可用")?;
     } else if !tray {
@@ -178,6 +243,19 @@ fn main() {
                 .build(),
         )
         .manage(Local(Mutex::new(None)))
+        .on_menu_event(|app, event| {
+            let id = event.id.as_ref();
+            match id {
+                "xh_quit" => app.exit(0),
+                "xh_rooms" | "xh_home" | "xh_pause" | "xh_resume" | "xh_text" | "xh_voice" => {
+                    if matches!(id, "xh_rooms" | "xh_home") {
+                        show(app);
+                    }
+                    let _ = app.emit("xiaohui-control", id);
+                }
+                _ => (),
+            }
+        })
         .on_window_event(|w, e| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 if w.app_handle().tray_by_id("assistant").is_some() {
@@ -198,6 +276,7 @@ fn main() {
             minimize_assistant,
             clipboard,
             desktop,
+            tray_status,
             save_backup,
             open_backup
         ])

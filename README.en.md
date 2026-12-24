@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.1.0/Xiaohui-0.1.0-arm64.dmg">Download for Mac · 0.1.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.1.0">Release notes &amp; checksums</a>
+  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.2.0/Xiaohui-0.2.0-arm64.dmg">Download for Mac · 0.2.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.2.0">Release notes &amp; checksums</a>
 </p>
 
 Requires Apple silicon and macOS 15 or later. Open the DMG and drag Xiaohui into Applications. This build is ad hoc signed and has not been notarized by Apple.
@@ -20,26 +20,40 @@ Requires Apple silicon and macOS 15 or later. Open the DMG and drag Xiaohui into
 
 [Welcome screen](./assets/readme/welcome.png) · [Managing two concurrent group chats](./assets/readme/chats.png)
 
+## What’s new in 0.2.0
+
+Click the Xiaohui icon to see active chats, today’s replies, pending messages and deliveries to review. The menu bar can pause all chats, resume the group you just paused or change the selected chat’s reply mode. Click **EN** in the upper right to switch the interface to English. Drafts and conversation data stay as you entered them.
+
+| Goal | Where to start |
+| --- | --- |
+| Reduce interruptions in groups | Choose **Join when relevant** or **Only when mentioned** and enter your group nickname. Mention-only mode disables proactive messages. |
+| Personalize replies | Opt into **Style and preferences** for a chat. Under **Recent replies**, edit an example to show how you would respond. |
+| Remember a member’s preference | Save a note for a specific member for 7 days, 30 days or indefinitely. Applicable notes are used only while memory is on. |
+| Preview different tones | Try surprise, comfort, teasing or goodnight in Voice Studio. The app keeps a loaded model ready for consecutive requests. |
+| Manage several chats | Up to three different chats can generate replies concurrently. Messages stay ordered within each chat. Review uncertain deliveries before deciding whether to resend. |
+
+[Chat controls, privacy and delivery review](./docs/CHATS.en.md)
+
 ## Try it out
 
 The interface is in Chinese. Look for the labels in bold.
 
 ### Listen to a voice on your Mac
 
-Open **声音工作室** (Voice Studio) and click **安装语音包** (Install voice pack). Allow 6 GB of free space for the runtime and models. The models account for about 2.8 GB of the download. Once installed, Voice Studio works offline without WeChat or an API key.
+Open **Voice Studio** and click **Install voice pack**. Allow 6 GB of free space for the runtime and models. The models account for about 2.8 GB of the download. Once installed, Voice Studio works offline without WeChat or an API key.
 
-Select **清语** (Qingyu), enter “我快到了，帮我留个靠窗的位置吧” and click **合成试听** (Preview). The audio plays locally and nothing is sent to WeChat. Qingyu uses a [CC0 reference recording](./scripts/voice/VOICE.md) from Kyutai’s voice donation project.
+Select **Qingyu**, enter “我快到了，帮我留个靠窗的位置吧” and click **Generate preview**. The audio plays locally and nothing is sent to WeChat. Qingyu uses a [CC0 reference recording](./scripts/voice/VOICE.md) from Kyutai’s voice donation project.
 
 For voice cloning, use only your own voice or one you have permission to use. VoxCPM2 runs locally with MLX, so your recordings stay on your Mac.
 
-- **快速体验** (Quick preview) uses a reference clip without training. Aim for 5–12 seconds of clear speech.
-- **本机微调** (Local fine-tuning) trains a LoRA adapter. Aim for 1–5 minutes of audio, with at least 30 seconds of usable speech and four distinct segments. Compare the same line using **仅参考音** (Reference only) and **微调后** (Fine-tuned).
+- **Quick preview** uses a reference clip without training. Aim for 5–12 seconds of clear speech.
+- **Local fine-tuning** trains a LoRA adapter. Aim for 1–5 minutes of audio, with at least 30 seconds of usable speech and four distinct segments. Compare the same line using **Reference only** and **Fine-tuned**.
 
 ### Draft a reply
 
-1. Click **选择服务商** (Choose provider) on the welcome screen. Save your API key and model ID. You can [add more models](./docs/PROVIDERS.md) in **模型管理** (Models).
-2. Open **AI 聊天** (Chat). Enter “Coffee on Saturday afternoon?” under **好友消息** (Incoming message). In the optional instructions, try “I’m busy then. Ask if Sunday morning works.”
-3. Check **预览上下文** (Preview context), then click **生成回复** (Generate reply). Edit the draft and copy it into WeChat to send it yourself.
+1. Click **Choose provider** on the welcome screen. Save your API key and model ID. You can [add more models](./docs/PROVIDERS.md) in **Models**.
+2. Open **AI 聊天** (Chat). Enter “Coffee on Saturday afternoon?” under **Incoming message**. In the optional instructions, try “I’m busy then. Ask if Sunday morning works.”
+3. Check **Preview context**, then click **Generate reply**. Edit the draft and copy it into WeChat to send it yourself.
 
 Choose from DeepSeek, OpenAI GPT, Claude, Doubao, Qwen via Alibaba Cloud Model Studio, Grok and Gemini. Manual drafts also support custom OpenAI-compatible HTTPS endpoints. Automatic replies require an official endpoint from one of the listed providers.
 
@@ -47,16 +61,16 @@ Choose from DeepSeek, OpenAI GPT, Claude, Doubao, Qwen via Alibaba Cloud Model S
 
 **Once enabled, Xiaohui sends messages directly in WeChat.** Get everyone’s consent and check the recipient, reply mode and context first.
 
-1. Sign in to WeChat for Mac. Open **微信自动回复** (Auto-reply) and grant Xiaohui Accessibility access when prompted. Private chats also require Screen Recording access so Xiaohui can tell incoming and outgoing messages apart on your Mac.
-2. Choose a chat, model, reply style and memory range. Confirm access and click **开启自动回复** (Enable auto-reply). To run multiple chats at once, use **添加会话** (Add chat) and authorize each separately.
-3. Keep your Mac awake and unlocked, with WeChat and the separate chat windows open. Click **立即暂停** to pause the current chat or **全部暂停** to pause all active chats.
+1. Sign in to WeChat for Mac. The native controls are tested with WeChat’s Chinese interface. Open **Auto-reply** and grant Xiaohui Accessibility access when prompted. Private chats also require Screen Recording access so Xiaohui can tell incoming and outgoing messages apart on your Mac.
+2. Choose a chat, model, reply style and memory range. Confirm access and click **Start auto-reply**. To run multiple chats at once, use **Add chat** and authorize each separately.
+3. Keep your Mac awake and unlocked, with WeChat and the separate chat windows open. Click **Pause now** to pause the current chat or **Pause all** to pause all active chats.
 
 You can switch between text and voice in each chat. Sending voice messages requires the **BlackHole 2ch** virtual microphone and microphone access for WeChat.
 
 ## Where your data goes
 
-- **On your Mac**, Voice Studio saves recordings and voice profiles. API keys go in macOS Keychain. Chat history is stored in an unencrypted SQLite database.
-- **Your model provider** receives the message and selected context. That can include WeChat voice transcripts, examples of your writing and conversation memory. API charges may apply.
+- **On your Mac**, Voice Studio keeps reference clips, voice profiles and tuning weights. Imported originals remain where you selected them. API keys go in macOS Keychain. Chat history is stored in an unencrypted SQLite database.
+- **Your model provider** receives the message and selected context. That can include WeChat voice transcripts, selected examples, an optional style summary, relevant notes and conversation memory. API charges may apply.
 - **Conversation memory** can cover the last 10, 100 or 1,000 messages, or you can turn it off. “All” makes every saved message in that chat eligible for retrieval. Recent and relevant messages take priority within the model’s context window.
 - **Web search** sends queries to DuckDuckGo and Wikipedia when enabled. Keep personal details out of queries.
 
@@ -66,7 +80,7 @@ Follow the [style and voice guide](./docs/TRAINING.md) or give one of these prom
 
 [Create a style card](./docs/prompts/style.md) · [Write a recording script](./docs/prompts/record.md) · [Review replies and voice samples](./docs/prompts/review.md)
 
-To use a style card, select a chat in **微信自动回复**, expand **我的聊天方式** (My chat style) and paste the JSON. Preview the changes before applying them to that chat. Your examples guide the model through context without retraining it.
+To use a style card, select a chat in **Auto-reply**, expand **My writing style** and paste the JSON. Preview the changes before applying them to that chat. Your examples guide the model through context without retraining it.
 
 ## Build from source
 

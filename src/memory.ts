@@ -1,3 +1,5 @@
+import { clearLearning, validNotes, type Note } from "./learning";
+import { groupRule, defaultGroup, type GroupRule } from "./participation";
 import type { Research } from "./references";
 // Memory keeps pointers, never a second transcript. The backend checks each
 // pointer against the original two rows before putting it into model context.
@@ -10,6 +12,7 @@ export type Ref = {
 export type Memory = { scope: string; turns: Ref[]; count: number };
 export type Limit = 10 | 100 | 1000 | 0;
 export type Policy = {
+  quiet?: number;
   daily: boolean;
   time: string;
   idle: boolean;
@@ -42,6 +45,9 @@ export type VoiceProfile = {
   };
 };
 export type Preferences = {
+  group: GroupRule;
+  learn: boolean;
+  notes: Note[];
   speaker: string;
   speakerName: string;
   guide: string;
@@ -71,6 +77,7 @@ export type Preview = {
   side: "in" | "out";
   text: string;
   original: boolean;
+  member?: string;
 };
 export type Library = { rows: Preview[]; count: number; more: boolean };
 export type LibraryRequest = (data: object) => Promise<Library>;
@@ -87,6 +94,9 @@ export function empty(): Memory {
 export function readPreferences(key: string): Preferences {
   const fallback = {
     memory: empty(),
+    group: defaultGroup,
+    learn: false,
+    notes: [] as Note[],
     speaker: VOICE as string,
     speakerName: "清语",
     guide: "",
@@ -110,6 +120,9 @@ export function readPreferences(key: string): Preferences {
     )
       return fallback;
     return {
+      group: groupRule(saved.group),
+      learn: saved.learn === true,
+      notes: validNotes(saved.notes),
       // A removed custom voice must never silently become another voice.
       speaker:
         saved.speaker == null || saved.speaker === VOICE
@@ -159,6 +172,9 @@ export function persist(key: string, p: Preferences) {
   localStorage.setItem(
     prefix + key,
     JSON.stringify({
+      group: p.group,
+      learn: p.learn,
+      notes: validNotes(p.notes),
       online: p.online,
       listen: p.listen,
       speaker: p.speaker,
@@ -177,6 +193,7 @@ export function persist(key: string, p: Preferences) {
   );
 }
 export function forgetAll() {
+  clearLearning();
   for (const k of Object.keys(localStorage))
     if (k.startsWith(prefix)) localStorage.removeItem(k);
 }

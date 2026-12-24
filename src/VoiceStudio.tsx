@@ -1,3 +1,4 @@
+import { tr, statusText } from "./locale";
 import { useEffect, useRef, useState } from "react";
 import {
   AudioLines,
@@ -119,12 +120,12 @@ function Progress({
 }) {
   const total = job.total || 1,
     done = job.done || 0;
-  const amount = job.stage === "training" ? "步" : "";
+  const amount = job.stage === "training" ? tr("步") : "";
   return (
     <div className="studio-progress" aria-live="polite">
       <div className="line">
         <LoaderCircle className="spin" />
-        <b>{stages[job.stage] ?? "处理录音"}</b>
+        <b>{tr(stages[job.stage]) ?? tr("处理录音")}</b>
         <span className="grow" />
         {job.total && (
           <small>
@@ -132,11 +133,11 @@ function Progress({
           </small>
         )}
         <button disabled={job.stage === "cancelling"} onClick={cancel}>
-          取消任务
+          {tr("取消任务")}
         </button>
       </div>
-      <progress aria-label="当前步骤进度" value={done} max={total} />
-      <small>可以切换到其他页面。完成前请勿退出小回。</small>
+      <progress aria-label={tr("当前步骤进度")} value={done} max={total} />
+      <small>{tr("可以切换到其他页面。完成前请勿退出小回。")}</small>
     </div>
   );
 }
@@ -148,6 +149,7 @@ export default function VoiceStudio() {
     [mode, method] = useState<"quick" | "tune">("quick");
   const [name, setName] = useState(""),
     [consent, agree] = useState(false);
+  const [scene, setScene] = useState("");
   const [sample, setSample] = useState("窗外雨停了，要不要出去走走？");
   const [playing, play] = useState(""),
     [error, warn] = useState(""),
@@ -217,6 +219,10 @@ export default function VoiceStudio() {
   }, [state, pending, retries]);
   async function preview(comparison = false) {
     const text = sample.trim();
+    if (credential.test(scene) || /<\||\|\|\|/.test(scene)) {
+      warn("请删除来信中的口令或密钥");
+      return;
+    }
     if (
       !text ||
       credential.test(text) ||
@@ -231,6 +237,7 @@ export default function VoiceStudio() {
     try {
       await wx("listenDemo", {
         voice: view,
+        context: scene.trim(),
         text,
         comparison: comparison ? "yes" : "no",
       });
@@ -248,9 +255,11 @@ export default function VoiceStudio() {
   if (!state)
     return (
       <main className="loading">
-        <p>{error || "正在读取本机音色…"}</p>
+        <p>{statusText(error) || tr("正在读取本机音色…")}</p>
         {error && (
-          <button onClick={() => void action("studioStatus")}>重试</button>
+          <button onClick={() => void action("studioStatus")}>
+            {tr("重试")}
+          </button>
         )}
       </main>
     );
@@ -272,7 +281,7 @@ export default function VoiceStudio() {
   return (
     <main className={"studio" + (engine ? " engine-setup" : "")}>
       <div className="studio-layout">
-        <section className="studio-list" aria-label="本机音色">
+        <section className="studio-list" aria-label={tr("本机音色")}>
           <button
             className="studio-add"
             aria-current={view === "new"}
@@ -280,10 +289,10 @@ export default function VoiceStudio() {
             onClick={() => visit("new")}
           >
             <Plus />
-            创建音色
+            {tr("创建音色")}
           </button>
           <div className="studio-section">
-            我的音色 <span>{profiles.length}</span>
+            {tr("我的音色")} <span>{profiles.length}</span>
           </div>
           {profiles.map((v) => (
             <button
@@ -301,8 +310,8 @@ export default function VoiceStudio() {
                 <AudioLines />
               </span>
               <span>
-                <strong>{v.name}</strong>
-                <small>{v.usable ? kind(v) : "文件缺失"}</small>
+                <strong>{v.id === VOICE ? tr(v.name) : v.name}</strong>
+                <small>{v.usable ? tr(kind(v)) : tr("文件缺失")}</small>
               </span>
               {view === v.id && <ChevronRight />}
             </button>
@@ -318,12 +327,14 @@ export default function VoiceStudio() {
             }}
           >
             <Sparkles />
-            AI 练习提示词
+            {tr("AI 练习提示词")}
           </button>
           <div className="studio-space" />
           <div className="studio-local">
             <HardDrive />
-            <span>{installed ? "本机引擎已安装" : "尚未安装语音包"}</span>
+            <span>
+              {installed ? tr("本机引擎已安装") : tr("尚未安装语音包")}
+            </span>
           </div>
           {installed && (
             <button
@@ -334,46 +345,51 @@ export default function VoiceStudio() {
                 showRepair(!repair);
               }}
             >
-              {repair ? "返回创建" : "校验或修复语音包"}
+              {repair ? tr("返回创建") : tr("校验或修复语音包")}
             </button>
           )}
         </section>
         <div className="studio-main">
           {tools ? (
             <section>
-              <h1>和自己的 AI 一起练习</h1>
+              <h1>{tr("和自己的 AI 一起练习")}</h1>
               <p className="studio-intro">
-                复制下面的提示词，粘贴给你习惯用的
-                AI。要分享例子时，请先删掉能认出你和朋友的信息。
+                {tr(
+                  "复制下面的提示词，粘贴给你习惯用的 AI。要分享例子时，请先删掉能认出你和朋友的信息。",
+                )}
               </p>
               <PromptTools key={promptTab} initial={promptTab} />
             </section>
           ) : engine ? (
             <section>
-              <h1>{repair ? "校验语音包" : "一段录音，你的声音。"}</h1>
+              <h1>{repair ? tr("校验语音包") : tr("一段录音，你的声音。")}</h1>
               <p className="studio-intro">
-                先听听清语，或用自己的录音，做一个专属音色。
+                {tr("先听听清语，或用自己的录音，做一个专属音色。")}
               </p>
               <Ribbon className="installation-ribbon" />
               <div className="studio-facts">
                 <p>
                   <HardDrive />
                   <span>
-                    需要 Apple 芯片和 macOS 15 或更高版本。建议至少预留 6 GB
-                    空间。
+                    {tr(
+                      "需要 Apple 芯片和 macOS 15 或更高版本。建议至少预留 6 GB 空间。",
+                    )}
                   </span>
                 </p>
                 <p>
                   <Download />
                   <span>
-                    从 GitHub、PyPI 和 Hugging Face 下载运行环境及约 2.8 GB
-                    模型。安装后可离线使用声音工作室。
+                    {tr(
+                      "从 GitHub、PyPI 和 Hugging Face 下载运行环境及约 2.8 GB 模型。安装后可离线使用声音工作室。",
+                    )}
                   </span>
                 </p>
                 <p>
                   <LockKeyhole />
                   <span>
-                    录音和训练都在这台 Mac 上处理。无需微信权限或 API 密钥。
+                    {tr(
+                      "录音和训练都在这台 Mac 上处理。无需微信权限或 API 密钥。",
+                    )}
                   </span>
                 </p>
               </div>
@@ -384,7 +400,7 @@ export default function VoiceStudio() {
                   onClick={() => void action("studioInstall")}
                 >
                   <Download />
-                  {repair ? "重新校验并修复" : "安装语音包"}
+                  {repair ? tr("重新校验并修复") : tr("安装语音包")}
                 </button>
               )}
             </section>
@@ -392,8 +408,8 @@ export default function VoiceStudio() {
             <section>
               <div className="studio-heading">
                 <div>
-                  <small>{kind(voice)}</small>
-                  <h1>{voice.name}</h1>
+                  <small>{tr(kind(voice))}</small>
+                  <h1>{voice.id === VOICE ? tr(voice.name) : voice.name}</h1>
                 </div>
                 {voice.id !== VOICE && !removing && (
                   <button
@@ -402,15 +418,18 @@ export default function VoiceStudio() {
                     onClick={() => remove(true)}
                   >
                     <Trash2 />
-                    删除音色
+                    {tr("删除音色")}
                   </button>
                 )}
               </div>
               {removing && (
                 <div className="studio-remove">
                   <p>
-                    删除「{voice.name}
-                    」的本机参考音与微调文件？原始录音保留。使用此音色的会话需要重新选择。
+                    {tr("删除「")}
+                    {voice.id === VOICE ? tr(voice.name) : voice.name}
+                    {tr(
+                      "」的本机参考音与微调文件？原始录音保留。使用此音色的会话需要重新选择。",
+                    )}
                   </p>
                   <div className="line">
                     <button
@@ -420,37 +439,82 @@ export default function VoiceStudio() {
                         void action("studioDelete", { id: voice.id })
                       }
                     >
-                      确认删除
+                      {tr("确认删除")}
                     </button>
-                    <button onClick={() => remove(false)}>取消</button>
+                    <button onClick={() => remove(false)}>{tr("取消")}</button>
                   </div>
                 </div>
               )}
               {justCreated === voice.id && (
                 <p className="studio-success">
                   <Check />
-                  音色已保存，可以试听了。
+                  {tr("音色已保存，可以试听了。")}
                 </p>
               )}
               <p className="studio-intro">
                 {voice.id === VOICE
-                  ? "基于 Kyutai 志愿者捐赠的参考音，在本机生成新句子。"
+                  ? tr("基于 Kyutai 志愿者捐赠的参考音，在本机生成新句子。")
                   : voice.clips +
-                    " 段可用录音 · " +
+                    tr(" 段可用录音 · ") +
                     voice.seconds.toFixed(1) +
-                    " 秒"}
+                    tr(" 秒")}
               </p>
               <div className="studio-landscape">
                 <Ribbon className={playing ? "pulsing" : ""} />
                 <span>
-                  {playing ? "正在合成或播放…" : "本机试听 · 不发送到微信"}
+                  {playing
+                    ? tr("正在合成或播放…")
+                    : tr("本机试听 · 不发送到微信")}
                 </span>
               </div>
-              <label className="studio-label">
-                试听内容<span>{sample.length} / 90</span>
+              <div className="scene-choices">
+                {[
+                  [
+                    "惊喜",
+                    "我终于拿到录取通知了，太开心了",
+                    "真的啊，快给我看看！",
+                  ],
+                  [
+                    "安慰",
+                    "今天工作有点委屈，心里很难受",
+                    "啊，那你先缓一缓，我在听呢。",
+                  ],
+                  ["调侃", "你今天居然没迟到", "等下，什么叫居然啊？"],
+                  ["道别", "我先睡了，明天聊", "好，晚安，做个好梦。"],
+                ].map(([name, source, answer]) => (
+                  <button
+                    key={name}
+                    aria-pressed={scene === source && sample === answer}
+                    disabled={locked}
+                    onClick={() => {
+                      setScene(source);
+                      setSample(answer);
+                    }}
+                  >
+                    {tr(name)}
+                  </button>
+                ))}
+              </div>
+              <label className="studio-label" htmlFor="preview-incoming">
+                {tr("对方说了什么")}
+                <span>{tr("可选 · 只用于判断语气")}</span>
               </label>
               <input
-                aria-label="试听内容"
+                id="preview-incoming"
+                aria-label={tr("试听来信")}
+                placeholder={tr("例如，我终于抢到票了")}
+                autoComplete="off"
+                maxLength={160}
+                disabled={locked}
+                value={scene}
+                onChange={(e) => setScene(e.target.value)}
+              />
+              <label className="studio-label">
+                {tr("试听内容")}
+                <span>{sample.length} / 90</span>
+              </label>
+              <input
+                aria-label={tr("试听内容")}
                 disabled={locked}
                 maxLength={90}
                 autoComplete="off"
@@ -465,7 +529,7 @@ export default function VoiceStudio() {
                     onClick={() => void preview(true)}
                   >
                     <Volume2 />
-                    仅参考音
+                    {tr("仅参考音")}
                   </button>
                 )}
                 <button
@@ -474,47 +538,56 @@ export default function VoiceStudio() {
                   onClick={() => void preview()}
                 >
                   <Headphones />
-                  {voice.mode === "tune" ? "微调后" : "合成试听"}
+                  {voice.mode === "tune" ? tr("微调后") : tr("合成试听")}
                 </button>
               </div>
               {voice.metrics && (
                 <details className="studio-metrics">
-                  <summary>查看训练结果</summary>
+                  <summary>{tr("查看训练结果")}</summary>
                   <p>
                     LoRA · {voice.metrics.parameters.toLocaleString()}{" "}
-                    个可训练参数 · 共 {voice.metrics.steps} 步，保留第{" "}
-                    {voice.metrics.bestStep} 步。
+                    {tr("个可训练参数 · 共")} {voice.metrics.steps}{" "}
+                    {tr("步，保留第")} {voice.metrics.bestStep} {tr("步。")}
                   </p>
                   <p>
-                    验证误差 {voice.metrics.baseline.toFixed(4)} →{" "}
+                    {tr("验证误差")} {voice.metrics.baseline.toFixed(4)} →{" "}
                     {voice.metrics.validation.toFixed(4)}。
                     {voice.metrics.validation >= voice.metrics.baseline
-                      ? "本次未降低验证误差，建议补录后再试。"
-                      : "指标只反映模型在留出样本上的表现，请用相同台词比较听感。"}
+                      ? tr("本次未降低验证误差，建议补录后再试。")
+                      : tr(
+                          "指标只反映模型在留出样本上的表现，请用相同台词比较听感。",
+                        )}
                   </p>
                 </details>
               )}
               {!voice.usable && (
-                <p role="alert">音色文件不完整，请移除后重新导入。</p>
+                <p role="alert">{tr("音色文件不完整，请移除后重新导入。")}</p>
               )}
               <p className="studio-foot">
-                要用于微信，先在「微信自动回复」选择会话，打开「小回的语音」，选择这个音色和语音回复。
+                {tr(
+                  "要用于微信，先在「微信自动回复」选择会话，打开「小回的语音」，选择这个音色和语音回复。",
+                )}
               </p>
             </section>
           ) : (
             <section>
-              <h1>创建音色</h1>
+              <h1>{tr("创建音色")}</h1>
               <p className="studio-intro">
-                导入一位说话人的清晰录音，不要混入音乐或其他人声。
+                {tr("导入一位说话人的清晰录音，不要混入音乐或其他人声。")}
               </p>
-              <div className="studio-mode" role="group" aria-label="创建方式">
+              <div
+                className="studio-mode"
+                role="group"
+                aria-label={tr("创建方式")}
+              >
                 <button
                   aria-pressed={mode === "quick"}
                   disabled={locked}
                   onClick={() => method("quick")}
                 >
                   <Mic />
-                  快速体验<small>5–12 秒</small>
+                  {tr("快速体验")}
+                  <small>{tr("5–12 秒")}</small>
                 </button>
                 <button
                   aria-pressed={mode === "tune"}
@@ -522,13 +595,16 @@ export default function VoiceStudio() {
                   onClick={() => method("tune")}
                 >
                   <SlidersHorizontal />
-                  本机微调<small>1–5 分钟</small>
+                  {tr("本机微调")}
+                  <small>{tr("1–5 分钟")}</small>
                 </button>
               </div>
               <p className="studio-hint">
                 {mode === "quick"
-                  ? "选出一小段参考音，直接合成新句子，不训练模型。"
-                  : "自动切段、转写并训练独立的 LoRA 权重。至少需要 30 秒可用语音和 4 段不同内容。"}
+                  ? tr("选出一小段参考音，直接合成新句子，不训练模型。")
+                  : tr(
+                      "自动切段、转写并训练独立的 LoRA 权重。至少需要 30 秒可用语音和 4 段不同内容。",
+                    )}
               </p>
               {!selection.count ? (
                 <button
@@ -539,19 +615,19 @@ export default function VoiceStudio() {
                   <Ribbon />
                   <span>
                     <Upload />
-                    选择本机录音
+                    {tr("选择本机录音")}
                   </span>
-                  <small>WAV、M4A、MP3、AIFF、FLAC、CAF · 可多选</small>
+                  <small>{tr("WAV、M4A、MP3、AIFF、FLAC、CAF · 可多选")}</small>
                 </button>
               ) : (
                 <div className="studio-file">
                   <div className="line">
                     <strong>{selection.label}</strong>
                     <small>
-                      {selection.count} 个文件 · {seconds(duration)}
+                      {selection.count} {tr("个文件 ·")} {seconds(duration)}
                     </small>
                     <button
-                      aria-label="清除录音选择"
+                      aria-label={tr("清除录音选择")}
                       disabled={locked}
                       onClick={() => void action("studioClear")}
                     >
@@ -562,25 +638,26 @@ export default function VoiceStudio() {
                   <div className="line">
                     <small>
                       {duration < floor
-                        ? "录音太短，至少需要 " + floor + " 秒。"
-                        : "首段波形 · 最多显示前 18 秒"}
+                        ? tr("录音太短，至少需要 ") + floor + tr(" 秒。")
+                        : tr("首段波形 · 最多显示前 18 秒")}
                     </small>
                     <button
                       disabled={locked}
                       onClick={() => void action("studioPick")}
                     >
-                      重新选择
+                      {tr("重新选择")}
                     </button>
                   </div>
                 </div>
               )}
               <label className="studio-label" htmlFor="voice-display-name">
-                音色名称<span>{name.length} / 32</span>
+                {tr("音色名称")}
+                <span>{name.length} / 32</span>
               </label>
               <input
                 id="voice-display-name"
                 autoComplete="off"
-                placeholder="给声音起一个好记的名字"
+                placeholder={tr("给声音起一个好记的名字")}
                 value={name}
                 maxLength={32}
                 disabled={locked}
@@ -588,7 +665,7 @@ export default function VoiceStudio() {
               />
               {credential.test(name) && (
                 <p className="studio-error" role="alert">
-                  请勿在音色名称中填写密钥或口令。
+                  {tr("请勿在音色名称中填写密钥或口令。")}
                 </p>
               )}
               <label className="studio-check">
@@ -599,7 +676,9 @@ export default function VoiceStudio() {
                   onChange={(e) => agree(e.target.checked)}
                 />
                 <span>
-                  这是我本人的声音，或我已获准用这些录音训练、合成和使用该声音。
+                  {tr(
+                    "这是我本人的声音，或我已获准用这些录音训练、合成和使用该声音。",
+                  )}
                 </span>
               </label>
               {!busy && (
@@ -616,11 +695,11 @@ export default function VoiceStudio() {
                     }
                   >
                     <AudioLines />
-                    {mode === "quick" ? "保存快速音色" : "一键本机微调"}
+                    {mode === "quick" ? tr("保存快速音色") : tr("一键本机微调")}
                   </button>
                   <small>
                     <LockKeyhole />
-                    本机只保留参考音、音色信息和微调权重。
+                    {tr("本机只保留参考音、音色信息和微调权重。")}
                   </small>
                 </div>
               )}
@@ -630,11 +709,13 @@ export default function VoiceStudio() {
             <Progress job={job} cancel={() => void action("studioCancel")} />
           )}
           {!busy && job.stage === "cancelled" && view === "new" && (
-            <p className="studio-foot">任务已取消，可以调整设置后重试。</p>
+            <p className="studio-foot">
+              {tr("任务已取消，可以调整设置后重试。")}
+            </p>
           )}
           {(error || (!tools && !voice && job.stage === "failed")) && (
             <p className="studio-error" role="alert">
-              {error || job.message || "请重试。"}
+              {statusText(error || job.message || "请重试。")}
             </p>
           )}
           {!tools && !engine && !voice && !busy && (
@@ -646,7 +727,7 @@ export default function VoiceStudio() {
               }}
             >
               <Sparkles />
-              没想好读什么？用 AI 写一段录音稿
+              {tr("没想好读什么？用 AI 写一段录音稿")}
               <ChevronRight />
             </button>
           )}

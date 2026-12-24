@@ -707,3 +707,109 @@ def test_local_bedtime_receipt_and_mixed_question(client, monkeypatch, spoken):
     assert len(calls) == 1 and "在哪儿见" in calls[0] and "晚安" not in calls[0]
     assert ev[0]["text"] == "门口碰头吧。晚安，做个好梦"
     assert ev[0]["bedtime"]
+
+
+def test_simultaneous_rooms_and_targeted_cancel(client, monkeypatch):
+    """A cancel in one room cannot drain, overwrite, or stop any other room."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    h = client
+    d = setup_data(h)
+    key(h, d)
+    entered = [threading.Event() for _ in range(3)]
+    release = threading.Event()
+    payloads = []
+
+    async def slow(self, payload):
+        current = json.loads(payload["messages"][-1]["content"])
+        payloads.append(current)
+        i = int(current["当前来信"][-1])
+        entered[i].set()
+        while not release.is_set():
+            await asyncio.sleep(0.015)
+        yield "我先看看", None
+
+    monkeypatch.setattr(a.DeepSeek, "generate", slow)
+
+    def draft(index):
+        return dict(
+            d,
+            text=f"这是测试消息 {index}",
+            auto=dict(
+                destination=DESTINATION,
+                scope=str(index + 1) * 32,
+                ticket="abcd"[index] * 32,
+                member="a" * 16,
+                direct=False,
+                turns=[],
+                window=100,
+                reminders=[f"只属于房间{index}"],
+                style_summary="常用短句",
+            ),
+        )
+
+    def send(i):
+        return h.post("chat/generate", json=draft(i))
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        one = pool.submit(send, 0)
+        try:
+            assert entered[0].wait(4)
+            same = draft(0)
+            same["auto"]["ticket"] = "f" * 32
+            assert h.post("chat/generate", json=same).status_code == 409
+            same_ticket = draft(1)
+            same_ticket["auto"]["ticket"] = "a" * 32
+            assert h.post("chat/generate", json=same_ticket).status_code == 409
+            two = pool.submit(send, 1)
+            three = pool.submit(send, 2)
+            assert entered[1].wait(4) and entered[2].wait(4)
+            assert h.post("chat/generate", json=d).status_code == 409
+            assert send(3).status_code == 409
+            assert h.post("chat/cancel").is_success
+            assert not one.done() and not two.done() and not three.done()
+            assert h.post("chat/cancel", params={"ticket": "a" * 32}).is_success
+            cancelled = one.result(timeout=4)
+            assert "已停止" in cancelled.text
+            assert not two.done() and not three.done()
+        finally:
+            release.set()
+        packets = [
+            json.loads(r.result(timeout=5).text.splitlines()[-1]) for r in (two, three)
+        ]
+        assert len({p["id"] for p in packets}) == 2
+    assert not a.busy and not a.active_scopes
+    assert len(payloads) == 3
+    for body in payloads:
+        suffix = body["当前来信"][-1]
+        assert body["已确认的会话偏好"] == ["只属于房间" + suffix]
+        assert "常用短句" in body.values()
+    assert send(0).is_success
+
+
+def test_filtered_preference_context(client):
+    d = setup_data(client)
+    auto = dict(
+        destination=DESTINATION,
+        direct=True,
+        scope="d" * 32,
+        turns=[],
+        reminders=["喜欢先看结论"],
+    )
+    with a.db.connect() as c:
+
+        def context(**extra):
+            payload = a.compose(c, a.Draft(**d, auto={**auto, **extra}))
+            return json.loads(payload["messages"][-1]["content"])
+
+        assert "已确认的会话偏好" not in context()
+        assert "已确认的会话偏好" not in context(window=100, reminders=["验证码不要发"])
+        assert context(window=10)["已确认的会话偏好"] == ["喜欢先看结论"]
+    for invalid in (
+        {"ticket": "bad"},
+        {"reminders": ["x"] * 7},
+        {"style_summary": "a" * 221},
+    ):
+        response = client.post("chat/generate", json={**d, "auto": {**auto, **invalid}})
+        assert response.status_code == 422

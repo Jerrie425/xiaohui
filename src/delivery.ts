@@ -1,3 +1,11 @@
+import { learned, profileOf, train, forSpeaker } from "./learning";
+import {
+  RoomPool,
+  addressesSomeoneElse,
+  shouldReply,
+  nextCorrection,
+  type Encounter,
+} from "./participation";
 import { readTurn, combine, type Bubble } from "./turn";
 import { canonical, planReply, replyPart } from "./replyParts";
 import { due, reserve, pauseFollowUp, type Activity } from "./schedule";
@@ -18,7 +26,27 @@ export type Target = {
 };
 type Snapshot = { items: Bubble[]; draft: string };
 type Ack = { status: "confirmed" | "uncertain" | "fallback"; id?: string };
+export type Review = {
+  id: string;
+  conversation: number;
+  spoken: boolean;
+  part: number;
+  total: number;
+  visible: boolean;
+  stamp: number;
+  cuts?: number[];
+};
+export type Resolution = "sent" | "skip" | "retry";
+export type Resolve = (item: Review, action: Resolution) => Promise<void>;
+export type Recent = {
+  incoming: string;
+  answer: string;
+  member: string;
+  id: number;
+};
 type Entry = {
+  room?: string;
+  attemptedAt?: number;
   state:
     "queued" | "generated" | "attempted" | "confirmed" | "ignored" | "joined";
   // The last bubble owns delivery and the one memory record. Earlier
@@ -47,7 +75,7 @@ export type Props = {
   ready: boolean;
   library: LibraryRequest;
   generate: (d: object) => Promise<Response>;
-  cancel: () => Promise<unknown>;
+  cancel: (ticket: string) => Promise<unknown>;
   refresh: () => Promise<void>;
   history: (id: number) => Promise<{ role: string; content: string }[]>;
 };
@@ -56,6 +84,9 @@ type Callbacks = {
   note: (s: string) => void;
   sending: (v: boolean) => void;
   generating: (v: boolean) => void;
+  review: (items: Review[], resolve: Resolve) => void;
+  recent: (turn: Recent) => void;
+  confirmed: () => void;
   progress: (pending: number, sent: number, uncertain: number) => void;
 };
 
@@ -63,16 +94,18 @@ const key = "wechat.delivery.v1";
 // WebKit has a single JS thread. Every active room must update the same map,
 // otherwise the last room to save would erase the other rooms' receipts.
 let sharedLedger: Map<string, Entry> | undefined;
-let modelQueue: Promise<void> = Promise.resolve();
-let cancelling: Promise<unknown> = Promise.resolve();
-let owner = "";
+const modelPool = new RoomPool(3);
+const owners = new Map<string, string>();
 export function cancelRoom(pin: string, p: Props) {
-  if (owner === pin) cancelling = p.cancel().catch(() => {});
+  const ticket = owners.get(pin);
+  if (ticket) void p.cancel(ticket).catch(() => {});
 }
-
 export function clearDelivery() {
   sharedLedger = undefined;
   localStorage.removeItem(key);
+  for (const k of Object.keys(localStorage)) {
+    if (k.startsWith("wechat.voice.v1.activity.")) localStorage.removeItem(k);
+  }
   forgetAll();
 }
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -112,6 +145,21 @@ export async function runQueue(
   const arrived = new Map<string, number>();
   const together = new Map<string, string>();
   let listeningForMore = false;
+  let sending = false,
+    resolving = false;
+  let encounter: Encounter | undefined;
+  let lastActivity = 0;
+  const manual = new Set<string>();
+  // While the native voice renderer is busy an outgoing bubble could be our
+  // echo. Attribute it to the owner only after a definite pre-click failure.
+  const seenWhileSending = new Set<string>();
+  const failedBeforeClick = new Set<string>();
+  const cancelled = new Set<string>();
+  let lastReview = "-";
+  function sendState(v: boolean) {
+    sending = v;
+    ui.sending(v);
+  }
   const known = new Set<string>();
   const pendingDirection = new Set<string>();
   const conversions = new Map<string, number>();
@@ -140,14 +188,36 @@ export async function runQueue(
   let current: Snapshot = { items: [], draft: "" };
   const active = () => ui.active() && !stopped;
   const count = () => {
-    let pending = 0,
-      uncertain = 0;
+    let pending = 0;
     for (const id of received.keys()) {
       const state = ledger.get(id)?.state;
       if (state === "queued" || state === "generated") pending++;
-      if (state === "attempted") uncertain++;
     }
-    ui.progress(pending, done, uncertain);
+    const items: Review[] = [];
+    for (const [id, e] of ledger) {
+      if (
+        e.state !== "attempted" ||
+        !e.conversation ||
+        !(e.room === session.key || (!e.room && received.has(id)))
+      )
+        continue;
+      items.push({
+        id,
+        conversation: e.conversation,
+        spoken: !!e.spoken,
+        part: e.part || 0,
+        total: e.total || 1,
+        stamp: e.attemptedAt || 0,
+        visible: current.items.some((r) => r.id === id && r.side === "in"),
+        cuts: e.cuts,
+      });
+    }
+    const sig = JSON.stringify(items);
+    if (lastReview !== sig && active()) {
+      lastReview = sig;
+      ui.review(items, resolveReview);
+    }
+    ui.progress(pending, done, items.length);
   };
   function save() {
     localStorage.setItem(key, JSON.stringify([...ledger]));
@@ -165,12 +235,65 @@ export async function runQueue(
     }
     if (entry.state === "confirmed" || entry.state === "ignored")
       arrived.delete(id);
-    ledger.set(id, entry);
+    ledger.set(id, { ...entry, room: session.key });
     save();
   }
   function collect(view: Snapshot) {
+    const prior = current;
     current = view;
+    const oldEnd = prior.items.at(-1)?.id;
+    const edge = oldEnd ? view.items.findIndex((r) => r.id === oldEnd) : -1;
+    // Never learn from old pages, our own echoes, voice transcripts, uncertain
+    // dispatches or a snapshot without an overlapping tail.
+    if (!first && edge >= 0) {
+      for (const row of view.items.slice(edge + 1)) {
+        if (!known.has(row.id)) {
+          lastActivity = Date.now();
+          if (row.side !== "out") hello = false;
+        }
+        if (sending && row.side === "out" && !known.has(row.id))
+          seenWhileSending.add(row.id);
+        if (
+          row.side === "out" &&
+          !known.has(row.id) &&
+          !sending &&
+          row.id !== lastReply &&
+          ![...ledger.values()].some(
+            (e) =>
+              e.echo === row.id ||
+              e.echoes?.includes(row.id) ||
+              (e.room === session.key &&
+                e.state === "attempted" &&
+                e.spoken === !!row.kind &&
+                (!e.attemptedAt || Date.now() - e.attemptedAt < 120000)),
+          )
+        ) {
+          manual.add(row.id);
+          encounter = undefined;
+          repliedAt = 0;
+          hello = false;
+          if (session.learn && !row.kind && row.text) train(session.key, [row]);
+        }
+      }
+    }
     let dirty = false;
+    for (const row of view.items) {
+      if (row.side !== "out" || !failedBeforeClick.delete(row.id)) continue;
+      if (
+        [...ledger.values()].some(
+          (e) =>
+            e.echo === row.id ||
+            e.echoes?.includes(row.id) ||
+            (e.room === session.key && e.state === "attempted"),
+        )
+      )
+        continue;
+      manual.add(row.id);
+      encounter = undefined;
+      repliedAt = 0;
+      hello = false;
+      if (session.learn && !row.kind && row.text) train(session.key, [row]);
+    }
     // On first enable do not replay history before the last outgoing message.
     // Persisted pending jobs retain their place even if an echo followed them.
     let start = 0;
@@ -211,7 +334,7 @@ export async function runQueue(
         if (!entry && eligible) {
           hello = false;
           repliedAt = 0;
-          ledger.set(b.id, { state: "queued" });
+          ledger.set(b.id, { state: "queued", room: session.key });
           // Old backlog has no arrival timestamps. Keep it separate.
           if (!first) arrived.set(b.id, Date.now());
           dirty = true;
@@ -238,6 +361,31 @@ export async function runQueue(
             ...b,
             member: b.member || received.get(b.id)?.member,
           });
+      }
+    }
+    // A manual response supersedes the immediately preceding pending turn.
+    // Leave older messages from other group members in the queue.
+    for (let i = 0; i < view.items.length; i++) {
+      const own = view.items[i];
+      if (!manual.delete(own.id)) continue;
+      const prev = view.items[i - 1];
+      if (!prev || prev.side !== "in") continue;
+      for (let j = i - 1; j >= 0; j--) {
+        const b = view.items[j];
+        if (
+          b.side !== "in" ||
+          (j < i - 1 &&
+            !session.direct &&
+            (!prev.member || b.member !== prev.member))
+        )
+          break;
+        const state = ledger.get(b.id)?.state;
+        if (state !== "queued" && state !== "generated") break;
+        cancelled.add(b.id);
+        update(b.id, { state: "ignored" });
+        replies.delete(b.id);
+        received.delete(b.id);
+        session.onEvent("你已亲自回复，取消对应待发消息");
       }
     }
     first = false;
@@ -312,13 +460,18 @@ export async function runQueue(
     }
   }
   function turn(first: Bubble) {
+    if (!session.direct && addressesSomeoneElse(session.group, first.text))
+      return { parts: [first], remaining: 0 };
     return readTurn(
       first,
       current.items,
       (id) => {
         const bubble = received.get(id),
           at = arrived.get(id);
-        return bubble && at !== undefined && ledger.get(id)?.state === "queued"
+        return bubble &&
+          at !== undefined &&
+          ledger.get(id)?.state === "queued" &&
+          (session.direct || !addressesSomeoneElse(session.group, bubble.text))
           ? { bubble, at }
           : undefined;
       },
@@ -439,7 +592,19 @@ export async function runQueue(
       return;
     }
     done++;
+    ui.confirmed();
+    const origin = received.get(id);
     const incoming = together.get(id) || received.get(id)?.text || "";
+    const result = replies.get(id);
+    if (origin?.member)
+      encounter = { member: origin.member, at: Date.now(), echo };
+    if (result && incoming && recorded.conversation && active())
+      ui.recent({
+        incoming,
+        answer: result,
+        member: origin?.member || "",
+        id: recorded.conversation,
+      });
     repliedAt = recorded.bedtime || pauseFollowUp(incoming) ? 0 : Date.now();
     lastReply = echo;
     if (activity.waiting) {
@@ -454,6 +619,60 @@ export async function runQueue(
     if (recorded?.ref && recorded.scope === session.memory.scope)
       await remember(session, recorded.ref, p.library);
   }
+  async function resolveReview(item: Review, action: Resolution) {
+    if (!valid() || sending || resolving || session.switching)
+      throw Error("请等待当前操作完成");
+    resolving = true;
+    try {
+      await scan();
+      if (!valid()) return;
+      await reconcile();
+      const job = ledger.get(item.id);
+      if (
+        !valid() ||
+        job?.state !== "attempted" ||
+        job.conversation !== item.conversation ||
+        (job.attemptedAt || 0) !== item.stamp ||
+        (job.part || 0) !== item.part
+      )
+        return;
+      if (action === "skip") {
+        update(item.id, { state: "ignored", echoes: job.echoes });
+        received.delete(item.id);
+        replies.delete(item.id);
+        session.onEvent("已跳过，不再补发");
+      } else if (action === "sent") {
+        // A manually confirmed part must not cause an unattended suffix to be sent.
+        if (item.part + 1 < item.total) {
+          update(item.id, { state: "ignored", echoes: job.echoes });
+          received.delete(item.id);
+          replies.delete(item.id);
+          session.onEvent("已结束此条，剩余分段不会发送");
+        } else {
+          await finish(item.id, "manual:" + item.id);
+          session.onEvent("已标记发出，不再补发");
+        }
+      } else {
+        if (
+          job.scope !== session.memory.scope ||
+          current.draft ||
+          !current.items.some(
+            (r) =>
+              r.id === item.id &&
+              r.side === "in" &&
+              r.text === received.get(item.id)?.text,
+          )
+        )
+          throw Error("原消息不在当前窗口、记忆已变更或有草稿，无法补发");
+        if (!(await proposal(item.id, job))) throw Error("无法核对原回复");
+        if (!valid() || ledger.get(item.id) !== job) return;
+        update(item.id, { ...job, state: "generated", resume: false });
+        session.onEvent("已确认未发，将按当前回复方式补发");
+      }
+    } finally {
+      resolving = false;
+    }
+  }
   async function reconcile() {
     const used = new Set(
       [...ledger.values()].flatMap((e) => e.echoes || [e.echo]).filter(Boolean),
@@ -462,7 +681,8 @@ export async function runQueue(
       const job = ledger.get(id)!;
       if (job.state !== "attempted" || job.spoken) continue;
       const text = await proposal(id, job);
-      if (!valid() || !text || current.draft === text) continue;
+      if (!valid() || ledger.get(id) !== job || !text || current.draft === text)
+        continue;
       const echo = current.items.find(
         (b) =>
           b.side === "out" &&
@@ -477,27 +697,49 @@ export async function runQueue(
     }
   }
   async function model(source?: Bubble, opening = false) {
-    const previous = modelQueue;
-    let unlock!: () => void;
-    modelQueue = new Promise<void>((resolve) => {
-      unlock = resolve;
+    return modelPool.run(pin, async () => {
+      for (let attempt = 0; ; attempt++) {
+        if (!valid()) throw Error("已暂停");
+        if (source && cancelled.has(source.id)) return null;
+        const ticket = crypto.randomUUID().replaceAll("-", "");
+        owners.set(pin, ticket);
+        try {
+          return await requestModel(ticket, source, opening);
+        } catch (e) {
+          if (source && cancelled.has(source.id)) return null;
+          const error = e instanceof Error ? e.message : String(e);
+          // Retry only a generation that produced no complete proposal.
+          // A native dispatch, uncertain or otherwise, never enters this path.
+          if (
+            !source ||
+            attempt >= 2 ||
+            !valid() ||
+            ![
+              "请求超时",
+              "连接失败或流中断",
+              "服务异常，请稍后重试",
+              "正在生成中",
+            ].includes(error)
+          )
+            throw e;
+          ui.note("生成暂时中断，正在重试");
+        } finally {
+          if (owners.get(pin) === ticket) owners.delete(pin);
+        }
+        await wait(900 * (attempt + 1));
+      }
     });
-    try {
-      await previous;
-      await cancelling;
-      if (!valid()) throw Error("已暂停");
-      owner = pin;
-      return await requestModel(source, opening);
-    } finally {
-      if (owner === pin) owner = "";
-      unlock();
-    }
   }
-  async function requestModel(source?: Bubble, opening = false) {
+  async function requestModel(
+    ticket: string,
+    source?: Bubble,
+    opening = false,
+  ) {
     const r = await p.generate({
       online: !!source && session.online,
       text: source?.text || (opening ? "主动开场" : "主动续聊"),
       auto: {
+        ticket,
         scope: session.memory.scope,
         turns: [],
         destination: p.destination,
@@ -506,6 +748,10 @@ export async function runQueue(
         direct: session.direct,
         examples: session.examples,
         guide: session.guide,
+        style_summary: session.learn ? profileOf(learned(session.key)) : "",
+        reminders: session.enabled
+          ? forSpeaker(session.notes, source?.member)
+          : [],
         corrections: session.corrections,
         transcribed: source?.kind === "voice",
         spoken: wantsVoice(),
@@ -550,8 +796,10 @@ export async function runQueue(
     }
     ui.generating(true);
     try {
-      const { raw, tail, detailed, bedtime } = await model(source);
-      if (!valid()) return "";
+      const result = await model(source);
+      if (!result || !valid() || parts.some((b) => cancelled.has(b.id)))
+        return "";
+      const { raw, tail, detailed, bedtime } = result;
       const spoken = wantsVoice();
       const text = canonical(raw);
       const cuts = planReply(text, spoken, session.split && parts.length === 1);
@@ -611,7 +859,15 @@ export async function runQueue(
     const anchor = current.items.at(-1);
     const policy = session.policy;
     const action = due(new Date(), policy, activity, hello, repliedAt);
-    if (!action || !anchor || current.draft || received.size) return false;
+    if (!action || !anchor || current.draft || received.size || resolving)
+      return false;
+    if (!session.direct && session.group.mode === "mention") return false;
+    if (
+      action !== "hello" &&
+      (Date.now() - lastActivity < (policy.quiet ?? 5) * 60000 ||
+        pauseFollowUp(anchor.text))
+    )
+      return false;
     if (
       action === "idle" &&
       (anchor.id !== lastReply || !session.enabled || !session.memory.count)
@@ -627,8 +883,8 @@ export async function runQueue(
     {
       ui.generating(true);
       try {
-        const { raw } = await model(undefined, action !== "idle");
-        text = cleaned(raw);
+        const result = await model(undefined, action !== "idle");
+        text = cleaned(result?.raw || "");
         if (!valid()) return true;
         void p.refresh().catch(() => {});
       } catch {
@@ -677,7 +933,7 @@ export async function runQueue(
       return true;
     }
     saveActivity();
-    ui.sending(true);
+    sendState(true);
     try {
       const spoken = wantsVoice();
       const ack = await wx<Ack>(spoken ? "speak" : "initiate", {
@@ -700,7 +956,8 @@ export async function runQueue(
       if (e instanceof BeforeClick) skip();
       else session.onEvent("主动消息待核对，不重复发送");
     } finally {
-      ui.sending(false);
+      sendState(false);
+      seenWhileSending.clear();
     }
     return true;
   }
@@ -709,6 +966,10 @@ export async function runQueue(
     if (!valid()) return;
     void observe();
     while (valid()) {
+      if (resolving) {
+        await wait(150);
+        continue;
+      }
       await reconcile();
       if (!valid()) return;
       let source = [...received.values()].find((b) =>
@@ -764,6 +1025,25 @@ export async function runQueue(
         job = { state: "queued" };
         update(id, job);
       }
+      if (
+        !session.direct &&
+        session.group.mode !== "all" &&
+        job.state === "generated" &&
+        !job.part &&
+        ![...(job.earlier || []), id].some((key) => {
+          const row =
+            key === id
+              ? source
+              : current.items.find((r) => r.id === key && r.side === "in");
+          return (
+            !!row && shouldReply(session.group, row, current.items, encounter)
+          );
+        })
+      ) {
+        update(id, { state: "ignored" });
+        received.delete(id);
+        continue;
+      }
       let reply = await proposal(id, job);
       job = ledger.get(id)!;
       if (!valid()) return;
@@ -776,6 +1056,20 @@ export async function runQueue(
         const parts = await waitForTurn(source);
         if (!valid()) return;
         if (current.draft || session.switching) continue;
+        if (parts.some((b) => cancelled.has(b.id))) continue;
+        if (
+          !session.direct &&
+          !parts.some((b) =>
+            shouldReply(session.group, b, current.items, encounter),
+          )
+        ) {
+          for (const b of parts) {
+            update(b.id, { state: "ignored" });
+            received.delete(b.id);
+          }
+          session.onEvent("按群聊规则跳过，未请求模型");
+          continue;
+        }
         source = parts[parts.length - 1];
         id = source.id;
         ui.note(
@@ -788,6 +1082,7 @@ export async function runQueue(
         if (!reply) continue;
         void p.refresh().catch(() => {});
       }
+      if (cancelled.has(id)) continue;
       const next = ledger.get(id)!;
       ui.note(
         (next.total || 1) > 1
@@ -805,7 +1100,51 @@ export async function runQueue(
       await scan();
       if (!valid()) return;
       if (current.draft && (current.draft !== reply || !job.resume)) continue;
+      if (cancelled.has(id) || resolving) continue;
       const prepared = ledger.get(id)!;
+      const corrected = nextCorrection(current.items, source, session.direct);
+      if (
+        corrected &&
+        (session.direct ||
+          !addressesSomeoneElse(session.group, corrected.text)) &&
+        !prepared.part &&
+        ledger.get(corrected.id)?.state === "queued" &&
+        !current.draft &&
+        (prepared.earlier?.length || 0) < 7 &&
+        (together.get(id) || source.text).length + corrected.text.length < 8000
+      ) {
+        const ids = [...(prepared.earlier || []), id, corrected.id];
+        if (
+          ids.every((key) =>
+            current.items.some((row) => row.id === key && row.side === "in"),
+          )
+        ) {
+          const t = Date.now() - 3000;
+          for (const key of ids) {
+            ledger.set(key, { state: "queued", room: session.key });
+            arrived.set(key, t);
+            received.set(
+              key,
+              current.items.find((row) => row.id === key)!,
+            );
+          }
+          replies.delete(id);
+          together.delete(id);
+          save();
+          const batch = ids.map((key) => received.get(key)!);
+          if (
+            !session.direct &&
+            !batch.some((b) =>
+              shouldReply(session.group, b, current.items, encounter),
+            )
+          )
+            continue;
+          ui.note("对方刚刚更正了消息，正在重新组织回复");
+          await generate(batch);
+          if (!valid()) return;
+          continue;
+        }
+      }
       // A mode toggle may coincide with generation or the pre-send delay.
       // Let the next iteration re-plan only the unconfirmed suffix.
       if (session.switching || !!prepared.spoken !== wantsVoice()) continue;
@@ -815,9 +1154,10 @@ export async function runQueue(
       update(id, {
         ...prepared,
         state: "attempted",
+        attemptedAt: Date.now(),
         before: current.items.map((b) => b.id),
       });
-      ui.sending(true);
+      sendState(true);
       ui.note("正在提交并核对微信中的本人消息…");
       try {
         const args = {
@@ -828,6 +1168,7 @@ export async function runQueue(
           detailed: prepared.detailed ? "yes" : "no",
           // Native source proof remains bound to the actual final bubble.
           body: source.text,
+          edge: current.items.at(-1)?.id || "",
           ...(prepared.spoken && together.has(id)
             ? { toneContext: together.get(id)!.slice(-160) }
             : {}),
@@ -843,6 +1184,7 @@ export async function runQueue(
             // Leave uncertain submissions untouched. Keep this proposal even
             // if the device is offline; never send it in another mode.
             update(id, { ...prepared, state: "generated", resume: false });
+            seenWhileSending.forEach((key) => failedBeforeClick.add(key));
             unavailableUntil =
               Date.now() +
               Math.min(60000, 8000 * 2 ** Math.min(3, voiceFailures++));
@@ -859,6 +1201,7 @@ export async function runQueue(
         // Native errors returned before dispatch are safe to resume with the
         // cached proposal. Transport failures remain unconfirmed.
         if (e instanceof BeforeClick) {
+          seenWhileSending.forEach((key) => failedBeforeClick.add(key));
           update(id, { ...prepared, resume: e.resume });
           if (!e.retry) throw e;
           ui.note(e.message);
@@ -866,7 +1209,8 @@ export async function runQueue(
           ui.note("提交状态待核对，继续检查微信消息");
         }
       } finally {
-        ui.sending(false);
+        seenWhileSending.clear();
+        sendState(false);
       }
       if (!valid()) return;
       await scan();

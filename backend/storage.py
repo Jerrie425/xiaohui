@@ -84,7 +84,7 @@ class Settings(Record):
     history: int = Field(default=20, ge=0, le=100)
     timeout: int = Field(default=60, ge=5, le=300)
     stream: bool = True
-    tray: bool = False
+    tray: bool = True
     start: bool = False
     shortcut: str = ""
 

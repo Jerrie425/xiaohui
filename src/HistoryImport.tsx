@@ -1,3 +1,4 @@
+import { tr, statusText, useLanguage } from "./locale";
 import { useEffect, useRef, useState } from "react";
 import { wx, credential } from "./delivery";
 import { empty, type LibraryRequest, type Library, type Limit } from "./memory";
@@ -131,13 +132,18 @@ export function HistoryImport({
       lock(false);
     }
   }
+  const language = useLanguage();
   return (
     <details className="historyImport">
-      <summary>读取微信旧消息</summary>
+      <summary>{tr("读取微信旧消息")}</summary>
       <small>
-        会在微信里向上翻页，读取
-        {limit ? "最近 " + limit + " 条" : "全部可加载的"}
-        文字。会跳过附件、方向不明和部分敏感内容，可能漏读或误判。请排除不想让模型看到的消息。先在本机预览，确认加入并授权开启后才会用于回复。
+        {tr("会在微信里向上翻页，读取")}
+        {limit
+          ? tr("最近 ") + limit + (language === "en" ? "" : tr(" 条"))
+          : tr("全部可加载的")}
+        {tr(
+          "文字。会跳过附件、方向不明和部分敏感内容，可能漏读或误判。请排除不想让模型看到的消息。先在本机预览，确认加入并授权开启后才会用于回复。",
+        )}
       </small>
       {!direct && !rows.length && (
         <label className="consent">
@@ -147,7 +153,9 @@ export function HistoryImport({
             checked={avatars}
             onChange={(e) => setAvatars(e.target.checked)}
           />
-          辅助识别群聊长消息（需屏幕录制权限，仅本机判断头像位置，不保存截图）
+          {tr(
+            "辅助识别群聊长消息（需屏幕录制权限，仅本机判断头像位置，不保存截图）",
+          )}
         </label>
       )}
       <div className="line">
@@ -157,24 +165,26 @@ export function HistoryImport({
               cancelled.current = true;
             }}
           >
-            取消读取
+            {tr("取消读取")}
           </button>
         ) : !rows.length ? (
           <button disabled={busy} onClick={read}>
-            开始本机预览
+            {tr("开始本机预览")}
           </button>
         ) : null}
-        <span role="status">{progress}</span>
+        <span role="status">{statusText(progress)}</span>
       </div>
       {!reading && !!rows.length && (
         <>
           <div className="archive">
             {shown < rows.length && (
-              <button onClick={() => show(shown + 50)}>显示更早消息</button>
+              <button onClick={() => show(shown + 50)}>
+                {tr("显示更早消息")}
+              </button>
             )}
             {rows.slice(-shown).map((r) => (
               <p key={r.id}>
-                <b>{r.side === "out" ? "我" : "对方"}</b>
+                <b>{r.side === "out" ? tr("我") : tr("对方")}</b>
                 <button
                   className="omit"
                   disabled={busy}
@@ -188,7 +198,7 @@ export function HistoryImport({
                     );
                   }}
                 >
-                  排除
+                  {tr("排除")}
                 </button>
                 {r.text}
               </p>
@@ -196,7 +206,7 @@ export function HistoryImport({
           </div>
           <div className="line">
             <button className="primary" disabled={busy} onClick={save}>
-              加入本会话记忆
+              {tr("加入本会话记忆")}
             </button>
             <button
               disabled={busy}
@@ -205,7 +215,7 @@ export function HistoryImport({
                 setProgress("");
               }}
             >
-              放弃预览
+              {tr("放弃预览")}
             </button>
           </div>
         </>

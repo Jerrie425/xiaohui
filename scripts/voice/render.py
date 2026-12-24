@@ -1,4 +1,4 @@
-"""One local, non-streaming utterance. Input is a private pipe, never a command argument."""
+"""Offline voice synthesis. Commands and waveforms use private, bounded pipes."""
 
 import hashlib
 import json
@@ -251,6 +251,19 @@ def prepare(text, context=""):
         text,
     )
     text = OPENING.sub(r"\1，", text)
+    if len(text) >= 20 and not re.search(r"原样|一字不改|逐字", context):
+        # Mark phrase breaks only at clause boundaries, without changing words
+        # or inserting filler noises. Don't split dates, units or foreign names.
+        text = re.sub(
+            r"([\u3400-\u9fff]{8,}?)(?=但是|不过|所以|然后再|要不然|没想到|结果却|后来才|不然的话)",
+            r"\1，",
+            text,
+        )
+        text = re.sub(
+            r"^(既然.{5,16}?|如果.{5,16}?|等到.{5,16}?)(?<=[\u3400-\u9fff])(?=那就|咱们就|我就|你就|我们就)",
+            r"\1，",
+            text,
+        )
     if mood == "dry":
         text = re.sub(r"^(可真及时|真会挑时候)(?:[，,。 ]+|$)", r"\1……", text)
     if mood in ("think", "care"):
@@ -346,8 +359,14 @@ def qingyu_settings(line, mood, attempt=0, reference=None):
         args.update(prompt_audio=str(cue), prompt_text=text)
     else:
         tone = TONE[mood]
-        if len(line) >= 40:
-            note = "很自然地和朋友解释，语速适中，连贯清楚"
+        if mood in {"care", "soft"}:
+            note = "和朋友说话，先轻轻接一句，留一点停顿，尾音放松，" + tone
+        elif mood == "happy" and len(line) <= 28:
+            note = "听到好消息，笑着回应，开头轻快，后半句自然落下，" + tone
+        elif mood == "dry" and len(line) <= 28:
+            note = "聊天时无奈地轻声吐槽，稍顿一下再接下去，" + tone
+        elif len(line) >= 40:
+            note = "很自然地和朋友解释，分清前后句的重音，语速适中，连贯清楚"
         elif attempt or mood in {"agree", "soft", "think"}:
             note = "日常聊天，" + tone
         else:
@@ -746,14 +765,25 @@ def select_take(model, line, mood, deadline, reference=None):
     return best[1:]
 
 
-def render(model, request, path, deadline=None):
+def speaker_files(request):
     reference = None
     if request.get("voice") != "qingyu":
         reference, weights = read_profile(request.get("voice"))
         if weights and request.get("comparison") is not True:
-            from adapt import load_adapter
+            return reference, weights
+    return reference, None
 
-            load_adapter(model, weights)
+
+def render(model, request, path, deadline=None):
+    reference, weights = speaker_files(request)
+    if weights:
+        from adapt import load_adapter
+
+        load_adapter(model, weights)
+    write_take(model, request, path, deadline, reference)
+
+
+def write_take(model, request, path, deadline, reference):
     line, mood = prepare(request["text"], request.get("context", "")[:160])
     x, rate = select_take(
         model,
@@ -762,14 +792,87 @@ def render(model, request, path, deadline=None):
         deadline if deadline is not None else time.monotonic() + 44,
         reference,
     )
-    with wave.open(str(path), "wb") as w:
+    with wave.open(str(path) if isinstance(path, Path) else path, "wb") as w:
         w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
         w.writeframes((x * 32767).astype("<i2").tobytes())
 
 
+class VoiceEngine:
+    """A single warm model, with a clean base on every adapter change."""
+
+    def __init__(self, load, attach):
+        self.load = load
+        self.attach = attach
+        self.key = None
+        self.model = None
+
+    def select(self, weights):
+        from profiles import digest
+
+        key = (str(weights), digest(weights)) if weights else None
+        if self.model is not None and key == self.key:
+            return self.model
+        # LoRA patches modify the model in place. Never carry a previous
+        # speaker's adapter into a reference-only comparison or another room.
+        if self.model is not None:
+            import gc
+
+            self.model = None
+            gc.collect()
+        model = self.load()
+        if weights:
+            self.attach(model, weights)
+        self.model, self.key = model, key
+        return model
+
+    def audio(self, request):
+        import io
+
+        deadline = time.monotonic() + 49
+        reference, weights = speaker_files(request)
+        buf = io.BytesIO()
+        write_take(self.select(weights), request, buf, deadline, reference)
+        return buf.getvalue()
+
+
+def serve(engine, source, dest, idle=120):
+    import select
+
+    # There is exactly one writer and one outstanding request. A length of
+    # zero reports failure. No diagnostics or message strings leave the worker.
+    while select.select([source], [], [], idle)[0]:
+        line = source.readline(8193)
+        if not line or len(line) > 8192 or not line.endswith(b"\n"):
+            return
+        try:
+            audio = engine.audio(json.loads(line))
+            if not 0 < len(audio) < 4100000:
+                audio = b""
+        except Exception:
+            audio = b""
+        dest.write(len(audio).to_bytes(4, "big"))
+        dest.write(audio)
+        dest.flush()
+        del line, audio
+
+
 if __name__ == "__main__":
     end = time.monotonic() + 49
-    request = json.loads(sys.stdin.buffer.readline(4096))
+    worker = sys.argv[1:] == ["--worker"]
+    if worker:
+        # Keep third-party progress output out of the audio transport.
+        dest = os.fdopen(os.dup(1), "wb")
+        os.dup2(2, 1)
     from mlx_audio.tts.utils import load_model
 
-    render(load_model(str(ENGINE / "qingyu")), request, sys.argv[1], end)
+    if worker:
+        from adapt import load_adapter
+
+        serve(
+            VoiceEngine(lambda: load_model(str(ENGINE / "qingyu")), load_adapter),
+            sys.stdin.buffer,
+            dest,
+        )
+    else:
+        request = json.loads(sys.stdin.buffer.readline(8192))
+        render(load_model(str(ENGINE / "qingyu")), request, sys.argv[1], end)

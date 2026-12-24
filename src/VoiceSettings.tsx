@@ -1,3 +1,4 @@
+import { tr, statusText } from "./locale";
 import { useRef, useState, useEffect } from "react";
 import { ChevronRight, AudioLines, Volume2 } from "lucide-react";
 import { wx, credential } from "./delivery";
@@ -62,9 +63,10 @@ export function VoiceSettings({
     >
       <summary>
         <AudioLines />
-        小回的语音
+        {tr("小回的语音")}
         <span>
-          {prefs.listen ? "接收转写" : "不接收"} · {speechNames[prefs.speech]}
+          {prefs.listen ? tr("接收转写") : tr("不接收")} ·{" "}
+          {tr(speechNames[prefs.speech])}
         </span>
         <ChevronRight />
       </summary>
@@ -75,15 +77,17 @@ export function VoiceSettings({
             checked={prefs.listen}
             onChange={(e) => edit({ listen: e.target.checked })}
           />
-          收到语音时使用微信转文字
+          {tr("收到语音时使用微信转文字")}
         </label>
         <small>
-          微信负责转写，助手把文字交给所选模型服务商。没转出文字就先跳过。
+          {tr(
+            "微信负责转写，助手把文字交给所选模型服务商。没转出文字就先跳过。",
+          )}
         </small>
         <div className="line">
           {voices.length || prefs.speaker !== VOICE ? (
             <select
-              aria-label="小回的音色"
+              aria-label={tr("小回的音色")}
               value={prefs.speaker}
               className="voice-choice"
               disabled={playing}
@@ -93,27 +97,27 @@ export function VoiceSettings({
                 edit({ speaker: id, speakerName: v?.name ?? "清语" });
               }}
             >
-              <option value={VOICE}>清语 · 内置</option>
+              <option value={VOICE}>{tr("清语 · 内置")}</option>
               {missing && (
                 <option disabled value={prefs.speaker}>
-                  音色不可用，请重选
+                  {tr("音色不可用，请重选")}
                 </option>
               )}
               {voices
                 .filter((v) => v.usable)
                 .map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.name} · {v.mode === "tune" ? "微调" : "快速"}
+                    {v.name} · {v.mode === "tune" ? tr("微调") : tr("快速")}
                   </option>
                 ))}
             </select>
           ) : (
-            <b>小回 · 清语</b>
+            <b>{tr("小回 · 清语")}</b>
           )}
           <input
             className="voice-sample"
-            aria-label="本机试听内容"
-            placeholder="填一句试听，留空随机"
+            aria-label={tr("本机试听内容")}
+            placeholder={tr("填一句试听，留空随机")}
             autoComplete="off"
             spellCheck={false}
             maxLength={90}
@@ -149,21 +153,24 @@ export function VoiceSettings({
             }}
           >
             <Volume2 />
-            {playing ? "合成试听中…" : "本机试听"}
+            {playing ? tr("合成试听中…") : tr("本机试听")}
           </button>
         </div>
         <small>
           {missing
-            ? "原音色已不可用，请选择新音色。"
-            : "试听和自动回复使用同一音色。到声音工作室添加自定义音色，试听不会发送到微信。"}
+            ? tr("原音色已不可用，请选择新音色。")
+            : tr(
+                "试听和自动回复使用同一音色。到声音工作室添加自定义音色，试听不会发送到微信。",
+              )}
         </small>
         <small>
-          发送需要微信麦克风权限和 BlackHole 2ch
-          输入。长回复分段发，设备断开时等待恢复，结果不明确时不重发。
+          {tr(
+            "发送需要微信麦克风权限和 BlackHole 2ch 输入。长回复分段发，设备断开时等待恢复，结果不明确时不重发。",
+          )}
         </small>
         <div className="line">
-          <small role="status">{status}</small>
-          <button onClick={() => void check()}>检查输入</button>
+          <small role="status">{statusText(status)}</small>
+          <button onClick={() => void check()}>{tr("检查输入")}</button>
         </div>
       </div>
     </details>
@@ -204,10 +211,13 @@ export function Coach({
   }
   return (
     <details className="coach">
-      <summary>这句我会这样回 · {examples.length} 组</summary>
+      <summary>
+        {tr("这句我会这样回 ·")} {examples.length} {tr("组")}
+      </summary>
       <small>
-        把你真正会发的话写下来，换行表示停顿。只在本会话保留最近 30
-        组，熟人模式会选最多 3 组相似样例给所选模型服务商。保存不会发消息。
+        {tr(
+          "把你真正会发的话写下来，换行表示停顿。只在本会话保留最近 30 组，熟人模式会选最多 3 组相似样例给所选模型服务商。保存不会发消息。",
+        )}
       </small>
       {last && (
         <button
@@ -216,32 +226,34 @@ export function Coach({
             answer(prior.slice(0, 160));
           }}
         >
-          拿最近一条来改
+          {tr("拿最近一条来改")}
         </button>
       )}
       <textarea
-        aria-label="对方说"
+        aria-label={tr("对方说")}
         rows={2}
-        placeholder="对方说了什么"
+        placeholder={tr("对方说了什么")}
         value={incoming}
         maxLength={160}
         onChange={(e) => ask(e.target.value)}
       />
       <textarea
-        aria-label="我会这样回"
+        aria-label={tr("我会这样回")}
         rows={3}
-        placeholder="你会怎么回？保留自己的停顿和语气"
+        placeholder={tr("你会怎么回？保留自己的停顿和语气")}
         value={reply}
         maxLength={160}
         onChange={(e) => answer(e.target.value)}
       />
-      {risky && <small role="alert">请去除密码、验证码或长串数字</small>}
+      {risky && (
+        <small role="alert">{tr("请去除密码、验证码或长串数字")}</small>
+      )}
       <div className="line">
         <button
           disabled={risky || !incoming.trim() || !reply.trim()}
           onClick={add}
         >
-          保存这组说法
+          {tr("保存这组说法")}
         </button>
       </div>
       {examples
@@ -259,10 +271,10 @@ export function Coach({
                 answer(pair.reply);
               }}
             >
-              修改
+              {tr("修改")}
             </button>
             <button onClick={() => save(examples.filter((x) => x !== pair))}>
-              删除
+              {tr("删除")}
             </button>
           </div>
         ))}

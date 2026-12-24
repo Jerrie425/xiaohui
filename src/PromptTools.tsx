@@ -1,3 +1,4 @@
+import { tr, statusText } from "./locale";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy, MessageSquareQuote, Mic, Headphones } from "lucide-react";
@@ -42,7 +43,11 @@ export function PromptTools({ initial = 0 }: { initial?: number }) {
   }
   return (
     <div className="prompt-tools">
-      <div className="prompt-tabs" role="group" aria-label="选择 AI 提示词">
+      <div
+        className="prompt-tabs"
+        role="group"
+        aria-label={tr("选择 AI 提示词")}
+      >
         {prompts.map(({ title, icon: Icon }, i) => (
           <button
             type="button"
@@ -54,22 +59,23 @@ export function PromptTools({ initial = 0 }: { initial?: number }) {
             }}
           >
             <Icon />
-            {title}
+            {tr(title)}
           </button>
         ))}
       </div>
-      <p>{current.desc}</p>
+      <p>{tr(current.desc)}</p>
       <div className="prompt-copy">
         <button type="button" onClick={() => void copy()}>
-          {status.startsWith("已复制") ? <Check /> : <Copy />}复制提示词
+          {status.startsWith("已复制") ? <Check /> : <Copy />}
+          {tr("复制提示词")}
         </button>
-        <small>只复制模板，不读取聊天或录音。</small>
+        <small>{tr("只复制模板，不读取聊天或录音。")}</small>
       </div>
-      {status && <small role="status">{status}</small>}
+      {status && <small role="status">{statusText(status)}</small>}
       <details>
-        <summary>查看提示词全文</summary>
+        <summary>{tr("查看提示词全文")}</summary>
         <textarea
-          aria-label="提示词全文"
+          aria-label={tr("提示词全文")}
           value={current.text}
           readOnly
           onFocus={(e) => e.target.select()}
@@ -78,8 +84,9 @@ export function PromptTools({ initial = 0 }: { initial?: number }) {
       </details>
       {tab === 0 && (
         <small>
-          拿到 JSON
-          后，在「微信自动回复」里选择会话，展开「我的聊天方式」，导入口吻卡。
+          {tr(
+            "拿到 JSON 后，在「微信自动回复」里选择会话，展开「我的聊天方式」，导入口吻卡。",
+          )}
         </small>
       )}
     </div>
@@ -120,11 +127,11 @@ export function StyleCardEditor({
   }
   return (
     <details className="style-import">
-      <summary>用自己的 AI 练口吻 · 导入口吻卡</summary>
+      <summary>{tr("用自己的 AI 练口吻 · 导入口吻卡")}</summary>
       <PromptTools />
       {prefs.guide && (
         <div className="style-guide">
-          <small>正在使用的口吻描述</small>
+          <small>{tr("正在使用的口吻描述")}</small>
           <p>{prefs.guide}</p>
           <button
             type="button"
@@ -133,16 +140,16 @@ export function StyleCardEditor({
               tell("已清除口吻描述，保留原有样例。");
             }}
           >
-            清除描述
+            {tr("清除描述")}
           </button>
         </div>
       )}
       <textarea
-        aria-label="口吻卡 JSON"
+        aria-label={tr("口吻卡 JSON")}
         autoComplete="off"
         spellCheck={false}
         maxLength={12000}
-        placeholder="把 AI 最后给你的 JSON 粘贴到这里"
+        placeholder={tr("把 AI 最后给你的 JSON 粘贴到这里")}
         value={value}
         onChange={(e) => {
           set(e.target.value);
@@ -153,7 +160,7 @@ export function StyleCardEditor({
       />
       {!preview && (
         <button type="button" disabled={!value.trim()} onClick={check}>
-          检查并预览
+          {tr("检查并预览")}
         </button>
       )}
       {preview && (
@@ -166,13 +173,19 @@ export function StyleCardEditor({
             </p>
           ))}
           <small>
-            只更改当前会话。会替换描述和短句样例，合并示范对话，保留最近 30 组。
-            {lost > 0 ? "其中 " + lost + " 组旧示范会被替换或移除。" : ""}
-            开启自动回复后，样例会随对话发送给所选模型服务商。确认不含私人信息再保存。
+            {tr(
+              "只更改当前会话。会替换描述和短句样例，合并示范对话，保留最近 30 组。",
+            )}
+            {lost > 0
+              ? tr("其中 ") + lost + tr(" 组旧示范会被替换或移除。")
+              : ""}
+            {tr(
+              "开启自动回复后，样例会随对话发送给所选模型服务商。确认不含私人信息再保存。",
+            )}
           </small>
           <div className="line">
             <button type="button" className="primary" onClick={apply}>
-              应用到这个会话
+              {tr("应用到这个会话")}
             </button>
             <button
               type="button"
@@ -182,12 +195,12 @@ export function StyleCardEditor({
                 tell("");
               }}
             >
-              放弃
+              {tr("放弃")}
             </button>
           </div>
         </div>
       )}
-      {message && <small role="status">{message}</small>}
+      {message && <small role="status">{statusText(message)}</small>}
     </details>
   );
 }
