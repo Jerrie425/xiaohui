@@ -1,3 +1,8 @@
+import { tr, statusText, localizedConfirm } from "./locale";
+import Home, { control, summaryKey, type Overview } from "./Home";
+import { listen } from "@tauri-apps/api/event";
+import { isTauri } from "@tauri-apps/api/core";
+import { t, useLanguage, setLanguage } from "./locale";
 import { References, type Research } from "./references";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -42,6 +47,7 @@ import VoiceStudio from "./VoiceStudio";
 import logo from "./icon.svg";
 import "./style.css";
 import "./polish.css";
+import "./update.css";
 type Row = Record<string, any>;
 const pages = [
   "AI 聊天",
@@ -53,6 +59,7 @@ const pages = [
   "设置",
   "微信自动回复",
   "声音工作室",
+  "首页",
 ];
 const icons = [
   MessageSquareText,
@@ -177,7 +184,7 @@ function Toggle({
 }) {
   return (
     <label className="toggle">
-      {name}
+      {statusText(name)}
       <Switch.Root checked={on} onCheckedChange={change}>
         <Switch.Thumb />
       </Switch.Root>
@@ -186,6 +193,11 @@ function Toggle({
 }
 function App() {
   const { page, msg } = store();
+  const language = useLanguage();
+  const [overview, setOverview] = useState<Overview>({
+    rooms: [],
+    selected: 0,
+  });
   const [more, setMore] = useState(false);
   useEffect(() => {
     if (!more) return;
@@ -241,8 +253,37 @@ function App() {
     current = get("conversations", conv),
     ai = get("profiles", profile),
     config = get("models", model);
+  const liveCount = overview.rooms.filter((r) => r.running).length;
+  const heldCount = overview.rooms.filter((r) => r.held && !r.busy).length;
+  const selectedRoom = overview.rooms.find((r) => r.id === overview.selected);
+  const canSwitch = !!selectedRoom?.running && !selectedRoom?.busy;
+  useEffect(() => {
+    if (!isTauri()) return;
+    const off = listen<string>("xiaohui-control", (event) => {
+      const action = event.payload.slice(3);
+      if (action === "home" || action === "rooms") {
+        if (!busy) go(action === "rooms" ? 7 : 9);
+      } else control(action);
+    });
+    return () => {
+      void off.then((remove) => remove());
+    };
+  }, [busy]);
+  const updateTray = () =>
+    invoke("tray_status", {
+      en: language === "en",
+      active: liveCount,
+      held: heldCount,
+      ready: canSwitch,
+    });
+  useEffect(() => {
+    if (db.settings?.tray && isTauri())
+      void updateTray().catch((e) => toast(String(e)));
+  }, [db.settings?.tray, liveCount, heldCount, canSwitch, language]);
   const desktop = (settings: Row, apply = false) =>
-    invoke("desktop", { ...settings, apply });
+    invoke("desktop", { ...settings, apply }).then(() => {
+      if (settings.tray && isTauri()) return updateTray();
+    });
   async function refresh(initial = false) {
     const entries = await Promise.all(
       paths.slice(1).map(async (k) => [k, await api(k)]),
@@ -262,7 +303,7 @@ function App() {
         data.version.platform === "darwin" &&
         data.models.some((m: Row) => m.configured)
       )
-        go(7);
+        go(9);
       desktop(data.settings).catch((e) => toast(String(e)));
     }
   }
@@ -308,7 +349,8 @@ function App() {
     };
   }, [q, page]);
   async function open(id = 0, cid = 0) {
-    if ((text || reply) && !confirm("切换会清空当前编辑区，继续吗？")) return;
+    if ((text || reply) && !localizedConfirm("切换会清空当前编辑区，继续吗？"))
+      return;
     const item = get("conversations", id);
     V(id);
     C(item?.contact_id || cid);
@@ -344,7 +386,7 @@ function App() {
     if (
       kind === 4 &&
       data.provider === "Custom" &&
-      !confirm(
+      !localizedConfirm(
         "自定义地址将接收密钥和提交的消息。请核对 " +
           data.base_url +
           "，确认信任？",
@@ -375,7 +417,7 @@ function App() {
   }
   async function remove(kind: number, id: number) {
     if (
-      !confirm(
+      !localizedConfirm(
         [
           "",
           "删除好友？下一步可选择是否保留对话。",
@@ -388,7 +430,7 @@ function App() {
       return;
     const cascade =
       kind === 1 &&
-      confirm("同时删除关联对话及消息？点取消将保留对话并解除关联。");
+      localizedConfirm("同时删除关联对话及消息？点取消将保留对话并解除关联。");
     await api(paths[kind] + "/" + id + "?cascade=" + cascade, "DELETE");
     if ((kind === 1 && contact === id) || (kind === 2 && conv === id)) {
       C(0);
@@ -456,7 +498,10 @@ function App() {
     }
   }
   async function backup(plain = false) {
-    if (plain && !confirm("导出的 JSON 包含未加密的好友资料和消息，继续吗？"))
+    if (
+      plain &&
+      !localizedConfirm("导出的 JSON 包含未加密的好友资料和消息，继续吗？")
+    )
       return false;
     if (!plain && pwd.length < 8) throw Error("请输入至少 8 位备份密码");
     const data = await post("backup", { password: plain ? "" : pwd });
@@ -472,7 +517,7 @@ function App() {
       const args = { data, password: pwd };
       const info = await post("restore", args);
       if (
-        !confirm(
+        !localizedConfirm(
           "将恢复 " +
             info.contacts +
             " 位好友、" +
@@ -485,15 +530,16 @@ function App() {
       await post("restore", { ...args, confirm: true });
     } else {
       if (
-        !confirm(
+        !localizedConfirm(
           "永久清除应用内好友、消息、模型、密钥、设置和统计？外部备份和本机音色保留。",
         ) ||
-        !confirm("无法撤销，确定清空？")
+        !localizedConfirm("无法撤销，确定清空？")
       )
         return;
       await api("data?confirm=true", "DELETE");
     }
     clearDelivery();
+    localStorage.removeItem(summaryKey);
     await desktop(await api("settings"), true);
     location.reload();
   }
@@ -501,8 +547,8 @@ function App() {
     return (
       <main className="loading">
         <img src={logo} alt="" />
-        {fail || "正在连接本地服务…"}
-        {fail && <button onClick={start}>重试</button>}
+        {statusText(fail) || tr("正在连接本地服务…")}
+        {fail && <button onClick={start}>{tr("重试")}</button>}
       </main>
     );
   const options = (
@@ -513,12 +559,14 @@ function App() {
   ) => (
     <select
       disabled={busy}
-      aria-label={paths.includes(path) ? pages[paths.indexOf(path)] : path}
+      aria-label={paths.includes(path) ? tr(pages[paths.indexOf(path)]) : path}
       value={value}
       onChange={(e) => setId(+e.target.value)}
     >
       {(placeholder || !value) && (
-        <option value={0}>{placeholder || "尚未配置"}</option>
+        <option value={0}>
+          {(placeholder && tr(placeholder)) || tr("尚未配置")}
+        </option>
       )}
       {list(path).map((x) => (
         <option key={x.id} value={x.id}>
@@ -529,10 +577,10 @@ function App() {
   );
   const field = (k: string, v: any, change: (v: any) => void) =>
     typeof v === "boolean" ? (
-      <Toggle key={k} name={labels[k]} on={v} change={change} />
+      <Toggle key={k} name={tr(labels[k])} on={v} change={change} />
     ) : (
       <label key={k}>
-        {labels[k]}
+        {tr(labels[k])}
         {[
           "system_prompt",
           "summary",
@@ -556,9 +604,9 @@ function App() {
               k === "shortcut"
                 ? "CommandOrControl+Shift+A"
                 : k === "model_id"
-                  ? "填写官方模型 ID"
+                  ? tr("填写官方模型 ID")
                   : k.endsWith("_price")
-                    ? "价格未配置"
+                    ? tr("价格未配置")
                     : ""
             }
             onChange={(e) =>
@@ -577,12 +625,12 @@ function App() {
   const money = (rows: Row[]) =>
     rows.length && rows.every((r) => r.estimated_cost != null)
       ? "¥ " + rows.reduce((n, r) => n + r.estimated_cost, 0).toFixed(6)
-      : "价格未配置或用量未知";
+      : tr("价格未配置或用量未知");
   const today = new Date().toLocaleDateString("sv-SE");
   const welcome = page === 0 && intro && !config?.configured && !history.length;
   const navigation = (id: number, inMenu = false) => {
     const Icon = icons[id],
-      name = pages[id];
+      name = tr(pages[id]);
     return (
       <button
         type="button"
@@ -607,16 +655,17 @@ function App() {
   };
   return (
     <div className={"shell section-" + page + (welcome ? " first-use" : "")}>
-      <nav className="site-nav" aria-label="主菜单">
+      <nav className="site-nav" aria-label={tr("主菜单")}>
         <div className="nav-row">
           <button
             className="brand"
-            aria-label="小回首页"
+            aria-label={tr("小回首页")}
             disabled={busy}
-            onClick={() => go(0)}
+            onClick={() => go(9)}
+            aria-current={page === 9 ? "page" : undefined}
           >
             <img src={logo} alt="" />
-            <strong>小回</strong>
+            <strong>{tr("小回")}</strong>
           </button>
           <div className="nav-main">
             {navigation(0)}
@@ -630,15 +679,15 @@ function App() {
             <div className="nav-menu">
               <button
                 className="nav-item menu-button"
-                aria-label="更多管理"
+                aria-label={tr("更多管理")}
                 aria-expanded={more}
                 aria-controls="manage-menu"
-                title="更多管理"
+                title={tr("更多管理")}
                 disabled={busy}
                 data-active={[1, 3, 4, 5].includes(page)}
                 onClick={() => setMore(!more)}
               >
-                更多管理
+                {tr("更多管理")}
                 <ChevronDown />
               </button>
               {more && (
@@ -648,35 +697,48 @@ function App() {
               )}
             </div>
           </div>
-          {navigation(6)}
+          <div className="system-tools">
+            <button
+              className="language-button"
+              aria-label={
+                language === "en" ? "切换到简体中文" : "Switch to English"
+              }
+              onClick={() => setLanguage(language === "en" ? "zh" : "en")}
+            >
+              {language === "en" ? "中文" : "EN"}
+            </button>
+            {navigation(6)}
+          </div>
         </div>
       </nav>
       <section className="workspace">
-        {!welcome && (
+        {!welcome && page !== 9 && (
           <header className="page-header">
             {autoName && page !== 7 && (
               <button
-                title="管理后台自动回复"
+                title={tr("管理后台自动回复")}
                 className="live-chat"
                 onClick={() => go(7)}
               >
                 <i className="ready" />
-                <span>自动回复 · {autoName}</span>
+                <span>
+                  {tr("自动回复 ·")} {autoName}
+                </span>
               </button>
             )}
-            <h2>{page ? pages[page] : current?.title || "AI 聊天"}</h2>
+            <h2>{page ? tr(pages[page]) : current?.title || tr("AI 聊天")}</h2>
             <div className="flex-1" />
             {!page && (
               <>
                 <button disabled={busy} onClick={() => open()}>
                   <Plus />
-                  新建对话
+                  {tr("新建对话")}
                 </button>
                 {config ? (
                   <div className="model-quick">
                     <i className={config.configured ? "ready" : ""} />
                     <select
-                      aria-label="聊天模型"
+                      aria-label={tr("聊天模型")}
                       value={model}
                       disabled={busy}
                       onChange={(e) => {
@@ -688,15 +750,15 @@ function App() {
                       {list("models").map((m) => (
                         <option key={m.id} value={m.id}>
                           {vendorName(m.provider)} · {m.model_id}
-                          {!m.configured ? " · 缺密钥" : ""}
+                          {!m.configured ? tr(" · 缺密钥") : ""}
                         </option>
                       ))}
-                      <option value={0}>＋ 添加其他模型</option>
+                      <option value={0}>{tr("＋ 添加其他模型")}</option>
                     </select>
                     <button
-                      aria-label="编辑当前模型"
+                      aria-label={tr("编辑当前模型")}
                       disabled={busy}
-                      title="编辑当前模型"
+                      title={tr("编辑当前模型")}
                       onClick={() => edit(4, config)}
                     >
                       <PenLine />
@@ -709,10 +771,10 @@ function App() {
                     onClick={() => edit(4)}
                   >
                     <Boxes />
-                    配置模型
+                    {tr("配置模型")}
                   </button>
                 )}
-                <button title="上下文面板" onClick={() => H(!panel)}>
+                <button title={tr("上下文面板")} onClick={() => H(!panel)}>
                   <PanelRight />
                 </button>
               </>
@@ -724,13 +786,13 @@ function App() {
                 onClick={() => edit(4)}
               >
                 <Plus />
-                添加模型
+                {tr("添加模型")}
               </button>
             )}
             {page > 0 && page < 5 && (
               <button className="primary" onClick={() => edit(page)}>
                 <Plus />
-                新增
+                {tr("新增")}
               </button>
             )}
           </header>
@@ -740,6 +802,7 @@ function App() {
             <Auto
               visible={page === 7}
               onActive={setAutoName}
+              reportRooms={setOverview}
               model={model}
               profile={profile}
               configs={list("models") as Config[]}
@@ -748,13 +811,22 @@ function App() {
               ready={!!config?.configured && !!config.automatic && !!profile}
               library={(data) => post("auto/library", data)}
               generate={(d) => request("chat/generate", "POST", d)}
-              cancel={() => post("chat/cancel")}
+              cancel={(ticket) =>
+                post("chat/cancel?ticket=" + encodeURIComponent(ticket))
+              }
               history={(id) => api("conversations/" + id + "/messages")}
               refresh={refresh}
             />
           </main>
         )}
-        {page === 8 ? (
+        {page === 9 ? (
+          <Home
+            overview={overview}
+            open={go}
+            model={config?.display_name + " · " + config?.model_id}
+            configured={!!config?.configured}
+          />
+        ) : page === 8 ? (
           <VoiceStudio />
         ) : page === 7 ? null : !page ? (
           <div className="columns">
@@ -776,7 +848,7 @@ function App() {
               )}
               {welcome && (
                 <div className="line welcome-toolbar">
-                  <h2>AI 聊天</h2>
+                  <h2>{tr("AI 聊天")}</h2>
                   <div className="flex-1" />
                   <button
                     className="text-link"
@@ -785,7 +857,7 @@ function App() {
                       localStorage.setItem("xiaohui.intro.hidden", "yes");
                     }}
                   >
-                    收起引导
+                    {tr("收起引导")}
                     <ChevronRight />
                   </button>
                 </div>
@@ -793,7 +865,7 @@ function App() {
               <div className="line contact-row">
                 <b>
                   <Users />
-                  对话好友
+                  {tr("对话好友")}
                 </b>
                 <div className="flex-1">
                   {options(
@@ -811,7 +883,7 @@ function App() {
                 </div>
                 <button
                   disabled={busy}
-                  title="添加好友"
+                  title={tr("添加好友")}
                   onClick={() => edit(1)}
                 >
                   <Plus />
@@ -819,18 +891,20 @@ function App() {
               </div>
               {!!history.length && (
                 <details>
-                  <summary>查看历史消息 · {history.length} 条</summary>
+                  <summary>
+                    {tr("查看历史消息 ·")} {history.length} {tr("条")}
+                  </summary>
                   {history.map((m) => (
                     <article key={m.id}>
                       <small>
-                        {m.role === "user" ? "好友消息" : "AI 候选"} ·{" "}
+                        {m.role === "user" ? tr("好友消息") : tr("AI 候选")} ·{" "}
                         {m.created_at.slice(0, 16).replace("T", " ")}
                       </small>
                       <p>{m.content}</p>
                       <button
                         disabled={busy}
                         onClick={async () => {
-                          if (confirm("删除消息并清除旧摘要？")) {
+                          if (localizedConfirm("删除消息并清除旧摘要？")) {
                             await api("messages/" + m.id, "DELETE");
                             L(history.filter((x) => x.id !== m.id));
                             if (m.content === text) T("");
@@ -840,14 +914,14 @@ function App() {
                         }}
                       >
                         <Trash2 />
-                        删除
+                        {tr("删除")}
                       </button>
                       <button
                         onClick={() =>
                           m.role === "user" ? T(m.content) : R(m.content)
                         }
                       >
-                        载入编辑
+                        {tr("载入编辑")}
                       </button>
                     </article>
                   ))}
@@ -857,11 +931,11 @@ function App() {
                 <div className="line">
                   <b>
                     <MessageSquareText />
-                    好友消息
+                    {tr("好友消息")}
                   </b>
                   <div className="flex-1" />
                   <button disabled={busy} onClick={() => T("")}>
-                    清空
+                    {tr("清空")}
                   </button>
                   <button
                     disabled={busy}
@@ -870,16 +944,16 @@ function App() {
                     }
                   >
                     <Clipboard />
-                    粘贴微信消息
+                    {tr("粘贴微信消息")}
                   </button>
                 </div>
                 <textarea
-                  aria-label="好友消息正文"
+                  aria-label={tr("好友消息正文")}
                   disabled={busy}
                   maxLength={8000}
                   value={text}
                   onChange={(e) => T(e.target.value)}
-                  placeholder="在这里输入或粘贴好友发来的消息…"
+                  placeholder={tr("在这里输入或粘贴好友发来的消息…")}
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === "Enter")
                       generate();
@@ -893,7 +967,7 @@ function App() {
                       checked={myVoice}
                       onChange={(e) => setVoice(e.target.checked)}
                     />
-                    我的微信语气
+                    {tr("我的微信语气")}
                   </label>
                   <label>
                     <input
@@ -905,12 +979,12 @@ function App() {
                         setResearch(undefined);
                       }}
                     />
-                    联网查资料
+                    {tr("联网查资料")}
                   </label>
                   {online && (
                     <input
-                      aria-label="联网主题"
-                      placeholder="主题留空时自动识别"
+                      aria-label={tr("联网主题")}
+                      placeholder={tr("主题留空时自动识别")}
                       maxLength={40}
                       disabled={busy}
                       value={subject}
@@ -923,15 +997,18 @@ function App() {
                 </div>
                 {online && (
                   <small>
-                    公开主题词会提交给 DuckDuckGo
-                    和维基百科。可先预览主题，避免包含私人信息。
+                    {tr(
+                      "公开主题词会提交给 DuckDuckGo 和维基百科。可先预览主题，避免包含私人信息。",
+                    )}
                   </small>
                 )}
                 <input
                   disabled={busy}
                   value={extra}
                   onChange={(e) => E(e.target.value)}
-                  placeholder="补充要求（选填），例如：委婉拒绝，留个下次见面的机会"
+                  placeholder={tr(
+                    "补充要求（选填），例如：委婉拒绝，留个下次见面的机会",
+                  )}
                 />
                 <div className="line">
                   <button
@@ -947,18 +1024,19 @@ function App() {
                     }
                   >
                     <Eye />
-                    预览上下文
+                    {tr("预览上下文")}
                   </button>
                   <div className="flex-1" />
                   {busy ? (
                     <button onClick={() => post("chat/cancel")}>
                       <Square />
-                      停止生成
+                      {tr("停止生成")}
                     </button>
                   ) : (
                     <button className="primary" onClick={() => generate()}>
                       <Sparkles />
-                      生成回复<kbd aria-hidden="true">⌘ ↵</kbd>
+                      {tr("生成回复")}
+                      <kbd aria-hidden="true">⌘ ↵</kbd>
                     </button>
                   )}
                 </div>
@@ -967,7 +1045,7 @@ function App() {
                 <div className="line">
                   <b>
                     <Sparkles />
-                    候选回复
+                    {tr("候选回复")}
                   </b>
                   <small>{ai?.name}</small>
                   <div className="flex-1" />
@@ -976,21 +1054,23 @@ function App() {
                     onClick={() => generate(true)}
                   >
                     <RefreshCw />
-                    重新生成
+                    {tr("重新生成")}
                   </button>
                 </div>
                 <textarea
-                  aria-label="候选回复正文"
+                  aria-label={tr("候选回复正文")}
                   readOnly={busy}
                   value={reply}
                   onChange={(e) => R(e.target.value)}
                   placeholder={
-                    busy ? "正在生成…" : "回复会显示在这里，你可以直接编辑。"
+                    busy
+                      ? tr("正在生成…")
+                      : tr("回复会显示在这里，你可以直接编辑。")
                   }
                 />
                 <References data={research} />
                 <div className="line">
-                  <small>请核对内容后，在微信中手动发送</small>
+                  <small>{tr("请核对内容后，在微信中手动发送")}</small>
                   <div className="flex-1" />
                   <button
                     className="primary"
@@ -1000,30 +1080,36 @@ function App() {
                     }
                   >
                     <Copy />
-                    复制回复
+                    {tr("复制回复")}
                   </button>
                 </div>
               </div>
               <small>
-                生成时会把消息和选中的上下文交给{" "}
-                {config?.base_url || "你选择的模型服务商"}
-                ，可能产生费用。
+                {tr("生成时会把消息和选中的上下文交给")}{" "}
+                {config?.base_url || tr("你选择的模型服务商")}
+                {tr("，可能产生费用。")}
               </small>
             </main>
             {panel && (
               <aside>
                 <div className="line">
-                  <h3>回复设置</h3>
+                  <h3>{tr("回复设置")}</h3>
                   <div className="flex-1" />
                   <button onClick={() => H(false)}>
                     <X />
                   </button>
                 </div>
                 <fieldset disabled={busy}>
-                  <label>AI 人设{options("profiles", profile, P)}</label>
-                  <label>当前模型{options("models", model, M)}</label>
+                  <label>
+                    {tr("AI 人设")}
+                    {options("profiles", profile, P)}
+                  </label>
+                  <label>
+                    {tr("当前模型")}
+                    {options("models", model, M)}
+                  </label>
                   <hr />
-                  <h3>好友资料</h3>
+                  <h3>{tr("好友资料")}</h3>
                   {friend ? (
                     <article>
                       <b>{friend.nickname}</b>
@@ -1039,14 +1125,14 @@ function App() {
                       </p>
                       <button onClick={() => edit(1, friend)}>
                         <PenLine />
-                        编辑资料
+                        {tr("编辑资料")}
                       </button>
                     </article>
                   ) : (
-                    <small>选择好友后可使用备注和沟通偏好</small>
+                    <small>{tr("选择好友后可使用备注和沟通偏好")}</small>
                   )}
                   <hr />
-                  <h3>本次上下文</h3>
+                  <h3>{tr("本次上下文")}</h3>
                   {[
                     "include_profile",
                     "include_history",
@@ -1065,12 +1151,12 @@ function App() {
                       change={(v) => D({ ...ctx, [k]: v })}
                     />
                   ))}
-                  <button onClick={() => D({})}>排除全部上下文</button>
+                  <button onClick={() => D({})}>{tr("排除全部上下文")}</button>
                   {current && (
                     <>
-                      <p>{current.summary || "尚无摘要"}</p>
+                      <p>{current.summary || tr("尚无摘要")}</p>
                       <button onClick={() => edit(2, current)}>
-                        编辑对话摘要
+                        {tr("编辑对话摘要")}
                         <ChevronRight />
                       </button>
                     </>
@@ -1086,7 +1172,11 @@ function App() {
                 <div className="line">
                   <input
                     placeholder={
-                      page === 2 ? "搜索标题、消息或摘要" : "搜索" + pages[page]
+                      page === 2
+                        ? tr("搜索标题、消息或摘要")
+                        : tr("搜索") +
+                          (language === "en" ? " " : "") +
+                          tr(pages[page])
                     }
                     value={q}
                     onChange={(e) => Q(e.target.value)}
@@ -1095,16 +1185,22 @@ function App() {
                 </div>
                 {page === 4 && (
                   <small>
-                    每项配置单独保存密钥。测试连接只获取模型列表。更换服务商或地址会清除该项旧密钥。
+                    {tr(
+                      "每项配置单独保存密钥。测试连接只获取模型列表。更换服务商或地址会清除该项旧密钥。",
+                    )}
                   </small>
                 )}
                 {!list(paths[page]).length && (
                   <div className="empty">
                     <img src={logo} alt="" />
-                    <h3>暂无{["", "好友", "对话", "人设", "模型"][page]}</h3>
+                    <h3>
+                      {tr("暂无")}
+                      {language === "en" ? " " : ""}
+                      {tr(["", "好友", "对话", "人设", "模型"][page])}
+                    </h3>
                     <button onClick={() => edit(page)}>
                       <Plus />
-                      添加第一项
+                      {tr("添加第一项")}
                     </button>
                   </div>
                 )}
@@ -1126,7 +1222,7 @@ function App() {
                           {x.name || x.nickname || x.title || x.display_name}
                         </b>
                         {page === 4 && <small>{vendorName(x.provider)}</small>}
-                        {x.is_default && <small>默认</small>}
+                        {x.is_default && <small>{tr("默认")}</small>}
                         <div className="flex-1" />
                         {page < 3 && (
                           <button
@@ -1134,7 +1230,7 @@ function App() {
                               page === 1 ? open(0, x.id) : open(x.id)
                             }
                           >
-                            打开对话
+                            {tr("打开对话")}
                             <ArrowUpRight />
                           </button>
                         )}
@@ -1148,13 +1244,19 @@ function App() {
                               A({ ids, row: x });
                             }}
                           >
-                            测试连接
+                            {tr("测试连接")}
                           </button>
                         )}
-                        <button title="编辑" onClick={() => edit(page, x)}>
+                        <button
+                          title={tr("编辑")}
+                          onClick={() => edit(page, x)}
+                        >
                           <PenLine />
                         </button>
-                        <button title="删除" onClick={() => remove(page, x.id)}>
+                        <button
+                          title={tr("删除")}
+                          onClick={() => remove(page, x.id)}
+                        >
                           <Trash2 />
                         </button>
                       </div>
@@ -1171,8 +1273,8 @@ function App() {
                           x.base_url,
                           page === 4
                             ? x.configured
-                              ? "密钥已保存"
-                              : "未配置密钥"
+                              ? tr("密钥已保存")
+                              : tr("未配置密钥")
                             : "",
                         ]
                           .filter(Boolean)
@@ -1194,7 +1296,7 @@ function App() {
                   return (
                     <article key={i}>
                       <h3>
-                        {i ? "本月" : "今日"} · {a.length} 次
+                        {i ? tr("本月") : tr("今日")} · {a.length} {tr("次")}
                       </h3>
                       <p>
                         {a.reduce(
@@ -1202,18 +1304,19 @@ function App() {
                             n + (r.input_tokens || 0) + (r.output_tokens || 0),
                           0,
                         )}{" "}
-                        已知 Token · {money(a)}
+                        {tr("已知 Token ·")} {money(a)}
                       </p>
                     </article>
                   );
                 })}
-                <h3>调用明细</h3>
+                <h3>{tr("调用明细")}</h3>
                 {list("usage")
                   .reverse()
                   .map((x) => (
                     <article key={x.id}>
-                      {x.model_id} · 输入 {x.input_tokens ?? "未知"} / 输出{" "}
-                      {x.output_tokens ?? "未知"} · {money([x])}
+                      {x.model_id} {tr("· 输入")} {x.input_tokens ?? tr("未知")}{" "}
+                      {tr("/ 输出")} {x.output_tokens ?? tr("未知")} ·{" "}
+                      {money([x])}
                       <small>{x.created_at}</small>
                     </article>
                   ))}
@@ -1222,16 +1325,27 @@ function App() {
             {page === 6 && (
               <>
                 <article>
-                  <h3>外观与系统</h3>
+                  <h3>{tr("外观与系统")}</h3>
                   <label>
-                    主题
+                    {t("显示语言")}
+                    <select
+                      aria-label={t("显示语言")}
+                      value={language}
+                      onChange={(e) => setLanguage(e.target.value)}
+                    >
+                      <option value="zh">{tr("简体中文")}</option>
+                      <option value="en">English</option>
+                    </select>
+                  </label>
+                  <label>
+                    {tr("主题")}
                     <select
                       value={s.theme}
                       onChange={(e) => S({ ...s, theme: e.target.value })}
                     >
-                      <option value="system">跟随系统</option>
-                      <option value="light">浅色</option>
-                      <option value="dark">深色</option>
+                      <option value="system">{tr("跟随系统")}</option>
+                      <option value="light">{tr("浅色")}</option>
+                      <option value="dark">{tr("深色")}</option>
                     </select>
                   </label>
                   {Object.keys(s)
@@ -1253,31 +1367,31 @@ function App() {
                       toast("设置已保存");
                     }}
                   >
-                    保存设置
+                    {tr("保存设置")}
                   </button>
                 </article>
                 <article>
-                  <h3>数据与隐私</h3>
+                  <h3>{tr("数据与隐私")}</h3>
                   <p>
-                    手动生成和已开启的自动回复会向所选服务商提交消息与上下文。聊天保存在本机未加密的
-                    SQLite
-                    中。备份不含密钥、会话口吻和本机音色。音色在声音工作室单独删除。
+                    {tr(
+                      "手动生成和已开启的自动回复会向所选服务商提交消息与上下文。聊天保存在本机未加密的 SQLite 中。备份不含密钥、会话口吻和本机音色。音色在声音工作室单独删除。",
+                    )}
                   </p>
                   <input
                     type="password"
-                    placeholder="备份或恢复密码（至少 8 位）"
+                    placeholder={tr("备份或恢复密码（至少 8 位）")}
                     value={pwd}
                     onChange={(e) => W(e.target.value)}
                   />
-                  <button onClick={() => backup()}>加密备份</button>
-                  <button onClick={() => backup(true)}>明文导出</button>
-                  <button onClick={() => reset(true)}>恢复备份</button>
+                  <button onClick={() => backup()}>{tr("加密备份")}</button>
+                  <button onClick={() => backup(true)}>{tr("明文导出")}</button>
+                  <button onClick={() => reset(true)}>{tr("恢复备份")}</button>
                   <button className="danger" onClick={() => reset()}>
-                    清空聊天和设置
+                    {tr("清空聊天和设置")}
                   </button>
                 </article>
                 <article>
-                  <h3>本地服务 · 已连接</h3>
+                  <h3>{tr("本地服务 · 已连接")}</h3>
                   <p>
                     Xiaohui {db.version.version} · {db.version.platform}
                   </p>
@@ -1307,19 +1421,19 @@ function App() {
             <div className="line">
               <h2>
                 {modal.preview
-                  ? "本次请求预览"
+                  ? tr("本次请求预览")
                   : modal.ids
-                    ? "连接成功 · 选择模型"
+                    ? tr("连接成功 · 选择模型")
                     : modal.kind === 4
                       ? modal.row?.id
-                        ? "编辑模型"
-                        : "选择模型服务商"
-                      : pages[modal.kind]}
+                        ? tr("编辑模型")
+                        : tr("选择模型服务商")
+                      : tr(pages[modal.kind])}
               </h2>
               <div className="flex-1" />
               <button
                 type="button"
-                aria-label="关闭弹窗"
+                aria-label={tr("关闭弹窗")}
                 onClick={() => A(undefined)}
               >
                 <X />
@@ -1328,11 +1442,11 @@ function App() {
             {modal.preview ? (
               <>
                 <small>{modal.url}</small>
-                <h3>生成回复</h3>
+                <h3>{tr("生成回复")}</h3>
                 <pre>{JSON.stringify(modal.preview, null, 2)}</pre>
                 {modal.regen && (
                   <details>
-                    <summary>重新生成时的请求</summary>
+                    <summary>{tr("重新生成时的请求")}</summary>
                     <pre>{JSON.stringify(modal.regen, null, 2)}</pre>
                   </details>
                 )}
@@ -1372,14 +1486,14 @@ function App() {
                     (!modal.fields.provider || !modal.fields.model_id.trim())
                   }
                 >
-                  保存
+                  {tr("保存")}
                 </button>
               </>
             )}
           </form>
         </div>
       )}
-      {msg && <div role="status">{msg}</div>}
+      {msg && <div role="status">{statusText(msg)}</div>}
     </div>
   );
 }

@@ -608,7 +608,10 @@ func submit(_ args:[String:String]) throws ->[String:Any] {
         if initiating {
             guard b.proactive, pin==chat.pin else{throw Failure.denied}
             guard matchesAnchor(chat.rows,source) else{throw Failure.advanced}
-        }else{try chat.checkSource(pin,source,body,proof)}
+        }else{
+            try chat.checkSource(pin,source,body,proof)
+            if let edge=args["edge"],!edge.isEmpty,!matchesAnchor(chat.rows,edge){throw Failure.advanced}
+        }
     }
     let original=try Conversation(b,true)
     let wasMini=minimized(b.window), prev=NSWorkspace.shared.frontmostApplication
@@ -676,6 +679,7 @@ func run(_ args:[String:String])throws->[String:Any]{
             guard !bindings.values.contains(where: {$0.armed && $0.speak}) else {
                 throw StudioError("请先把运行中的会话切到文字回复，再操作音色。")
             }
+            unloadSpeechWhenIdle()
             if op=="studioStart" && !hasQingyuVoice() { throw StudioError("请先安装语音包。") }
             return try VoiceStudio.shared.run(op,args:args).merging(["installed":hasQingyuVoice()]){_,new in new}
         }
@@ -686,7 +690,9 @@ func run(_ args:[String:String])throws->[String:Any]{
         guard let out=channels(systemAudio,kAudioHardwarePropertyDefaultOutputDevice).first,deviceUID(out) != voiceUID else{throw Failure.input}
         let examples=[("今天天气挺好，出去走走吧。","发个测试"),("哈？你都到门口了他才跟你说啊？","白跑一趟"),("嗯，你先别急，慢慢跟我说。","我有点难受"),("哦，你说那个啊，我以为你说的是昨天呢。","你记错了")]
         let example=try previewSentence(args["text"],sample:examples.randomElement() ?? examples[0])
-        let demo=try naturalSpeech(example.0,args["voice"] ?? "qingyu",example.1,comparison:args["comparison"]=="yes")
+        let context = args["context"] ?? example.1
+        guard context.unicodeScalars.count<=160,!context.contains("<|"),!context.contains("|||") else{throw Failure.input}
+        let demo=try naturalSpeech(example.0,args["voice"] ?? "qingyu",context,comparison:args["comparison"]=="yes")
         guard let current=channels(systemAudio,kAudioHardwarePropertyDefaultOutputDevice).first,
               current==out,deviceUID(current) != voiceUID else{throw Failure.input}
         // Keep the preview away from the virtual microphone if the output
@@ -1059,6 +1065,7 @@ func submitVoice(_ b:Binding,_ args:[String:String],_ rendered:NSSound?)throws->
             guard matchesAnchor(chat.rows,id) else{throw Failure.advanced}
         }else{
             try chat.checkSource(b.pin,id,body,proof)
+            if let edge=args["edge"],!edge.isEmpty,!matchesAnchor(chat.rows,edge){throw Failure.advanced}
         }
     }
     let original=try Conversation(b,true)
@@ -1120,6 +1127,76 @@ func checkSpeaker(_ speaker:String)throws {
     guard hasQingyuVoice() else { throw StudioError("请先在声音工作室安装语音包。") }
     guard VoiceStudio.shared.available(speaker) else { throw StudioError("所选音色已移除，请重新选择。") }
 }
+// Serial access under renderLock. Keep at most one MLX model hot. The child
+// exits on EOF or two minutes of inactivity. Frames never touch the disk.
+final class VoicePipe {
+    private var process: Process?
+    private var requests: FileHandle?
+    private var frames: FileHandle?
+    private var used: TimeInterval = 0
+    private var now:TimeInterval { ProcessInfo.processInfo.systemUptime }
+    func stop() {
+        try? requests?.close()
+        try? frames?.close()
+        if let running=process,running.isRunning {running.terminate()}
+        process=nil;requests=nil;frames=nil;used=0
+    }
+    deinit { stop() }
+    func frame(_ payload:Data, python:URL, script:URL, root:URL, environment:[String:String],
+               permitted:()->Bool, timeout:TimeInterval=55) throws -> Data {
+        guard permitted(),payload.count<=8190 else{throw Failure.input}
+        if process?.isRunning != true || now-used>100 {
+            stop()
+            let proc=Process(), commands=Pipe(), audio=Pipe()
+            proc.executableURL=python
+            proc.arguments=["-IB",script.path,"--worker"]
+            proc.currentDirectoryURL=root
+            proc.environment=environment
+            proc.standardInput=commands
+            proc.standardOutput=audio
+            proc.standardError=FileHandle.nullDevice
+            try proc.run()
+            process=proc;requests=commands.fileHandleForWriting;frames=audio.fileHandleForReading
+        }
+        guard let writer=requests,let reader=frames else{throw Failure.input}
+        let end=now+timeout
+        func bytes(_ count:Int)throws->Data{
+            var data=Data()
+            var fd=pollfd(fd:reader.fileDescriptor,events:Int16(POLLIN),revents:0)
+            while data.count<count {
+                guard permitted(),now<end else{throw Failure.input}
+                let n=Darwin.poll(&fd,1,80)
+                if n==0 || (n<0 && errno==EINTR){continue}
+                guard n>0,(fd.revents & Int16(POLLIN)) != 0 else{throw Failure.input}
+                // availableData reads only the bytes currently available, but
+                // may consume part of the next frame. Use read(2) for an exact cap.
+                var buf=[UInt8](repeating:0,count:min(count-data.count,32768))
+                let got=buf.withUnsafeMutableBytes{raw in
+                    Darwin.read(fd.fd,raw.baseAddress,raw.count)
+                }
+                if got < 0 && errno==EINTR{continue}
+                guard got>0 else {throw Failure.input}
+                data.append(contentsOf:buf.prefix(got))
+            }
+            return data
+        }
+        do {
+            var line=payload;line.append(10)
+            try writer.write(contentsOf:line)
+            let size=try bytes(4).reduce(0){$0*256+Int($1)}
+            guard size>44,size<4_100_000 else{throw Failure.input}
+            let data=try bytes(size)
+            guard data.starts(with:Data("RIFF".utf8)),data.subdata(in:8..<12)==Data("WAVE".utf8),permitted() else{throw Failure.input}
+            used=now
+            return data
+        }catch{stop();throw error}
+    }
+}
+
+private let speechEngine=VoicePipe()
+func unloadSpeechWhenIdle() {
+    if renderLock.try(){defer{renderLock.unlock()};speechEngine.stop()}
+}
 func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false)throws->NSSound{
     guard !text.isEmpty,text.count<=90 else{throw Failure.input}
     try VoiceStudio.shared.reserveRender()
@@ -1127,31 +1204,12 @@ func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String=
     try checkSpeaker(speaker)
     renderLock.lock();defer{renderLock.unlock()}
     guard pin.isEmpty || permittedVoice(pin) else{throw Failure.changed}
-    let path=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
-    try FileManager.default.createDirectory(at:path,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-    defer{try? FileManager.default.removeItem(at:path)}
-    let output=path.appendingPathComponent("utterance.wav")
-    let proc=Process(),pipe=Pipe()
-    proc.executableURL=engineRoot.appendingPathComponent("python/bin/python3")
     guard let script=Bundle.main.url(forResource:"render",withExtension:"py",subdirectory:"Voice") else{throw Failure.input}
-    proc.arguments=["-I","-B",script.path,output.path]
-    proc.currentDirectoryURL=engineRoot
-    proc.environment=VoiceStudio.shared.environment
-    proc.standardError=FileHandle.nullDevice
-    proc.standardOutput=FileHandle.nullDevice
-    proc.standardInput=pipe
-    let job=try JSONSerialization.data(withJSONObject:["voice":speaker,"text":text,"context":String(context.prefix(160)),"comparison":comparison] as [String:Any])
-    try proc.run()
-    defer{if proc.isRunning{proc.terminate()}}
-    try pipe.fileHandleForWriting.write(contentsOf:job)
-    try pipe.fileHandleForWriting.close()
-    let deadline=ProcessInfo.processInfo.systemUptime+55
-    while proc.isRunning{
-        if ProcessInfo.processInfo.systemUptime>deadline || (!pin.isEmpty && !permittedVoice(pin)){throw Failure.input}
-        sleepFor(0.08)
-    }
-    guard proc.terminationStatus==0,let size=try output.resourceValues(forKeys:[.fileSizeKey]).fileSize,size<4100000,
-          let audio=NSSound(data:try Data(contentsOf:output)),audio.duration>0.15,audio.duration<41 else{throw Failure.input}
+    let job=try JSONSerialization.data(withJSONObject:["voice":speaker,"text":text,"context":String(context.suffix(160)),"comparison":comparison] as [String:Any])
+    let frame=try speechEngine.frame(job,python:engineRoot.appendingPathComponent("python/bin/python3"),
+        script:script,root:engineRoot,environment:VoiceStudio.shared.environment,
+        permitted:{pin.isEmpty || permittedVoice(pin)})
+    guard let audio=NSSound(data:frame),audio.duration>0.15,audio.duration<41 else{throw Failure.input}
     return audio
 }
 func synthesizeReply(_ args:[String:String])throws->[String:Any]{
@@ -1179,4 +1237,4 @@ func synthesizeReply(_ args:[String:String])throws->[String:Any]{
 }
 
 @_cdecl("studio_stop")
-public func studioStop() { VoiceStudio.shared.cancel() }
+public func studioStop() { VoiceStudio.shared.cancel();unloadSpeechWhenIdle() }

@@ -1,3 +1,4 @@
+import { tr, statusText } from "./locale";
 import { useRef, useState } from "react";
 import {
   Check,
@@ -62,7 +63,7 @@ const areas: Record<string, string> = {
   "eu-central-1": "法兰克福",
   "us-east-1": "弗吉尼亚",
 };
-export const vendorName = (key: string) => names[key] ?? key;
+export const vendorName = (key: string) => tr(names[key] ?? key);
 export const destination = (m?: Config) =>
   m ? [m.provider, m.base_url, m.model_id].join("\n") : "";
 
@@ -154,18 +155,18 @@ export function ProviderEditor({
   }
   return (
     <div className="provider-editor">
-      <div className="vendor-grid" role="group" aria-label="服务商">
+      <div className="vendor-grid" role="group" aria-label={tr("服务商")}>
         {catalog.map((v) => (
           <button
             key={v.id}
             type="button"
-            title={v.title}
+            title={tr(v.title)}
             data-vendor={v.id}
             aria-label={vendorName(v.id)}
             aria-pressed={v.id === f.provider}
             onClick={() => choose(v)}
           >
-            <span aria-hidden="true">{marks[v.id]}</span>
+            <span aria-hidden="true">{tr(marks[v.id])}</span>
             {vendorName(v.id)}
             {v.id === f.provider && <Check />}
           </button>
@@ -174,15 +175,15 @@ export function ProviderEditor({
       {active ? (
         <>
           <div className="provider-note">
-            <b>{active.title}</b>
-            <small>{active.help}</small>
+            <b>{tr(active.title)}</b>
+            <small>{tr(active.help)}</small>
           </div>
           {active.id === "Qwen" && (
             <>
               <label>
-                百炼地址
+                {tr("百炼地址")}
                 <select
-                  aria-label="百炼地址"
+                  aria-label={tr("百炼地址")}
                   value={workspace ? "workspace" : f.base_url}
                   onChange={(e) =>
                     e.target.value === "workspace"
@@ -192,18 +193,18 @@ export function ProviderEditor({
                 >
                   {active.urls.map((u, i) => (
                     <option value={u} key={u}>
-                      {["北京 · 共享", "新加坡 · 共享", "美国 · 共享"][i]}
+                      {tr(["北京 · 共享", "新加坡 · 共享", "美国 · 共享"][i])}
                     </option>
                   ))}
-                  <option value="workspace">业务空间专属地址</option>
+                  <option value="workspace">{tr("业务空间专属地址")}</option>
                 </select>
               </label>
               {workspace && (
                 <div className="two-fields">
                   <label>
-                    地域
+                    {tr("地域")}
                     <select
-                      aria-label="百炼地域"
+                      aria-label={tr("百炼地域")}
                       value={workspace[2]}
                       onChange={(e) =>
                         workspaceAddress(workspace[1], e.target.value)
@@ -211,7 +212,7 @@ export function ProviderEditor({
                     >
                       {active.regions.map((a) => (
                         <option key={a} value={a}>
-                          {areas[a] ?? a}
+                          {tr(areas[a] ?? a)}
                         </option>
                       ))}
                     </select>
@@ -225,7 +226,7 @@ export function ProviderEditor({
                       onChange={(e) =>
                         workspaceAddress(e.target.value, workspace[2])
                       }
-                      placeholder="复制工作空间 ID"
+                      placeholder={tr("复制工作空间 ID")}
                     />
                   </label>
                 </div>
@@ -239,9 +240,9 @@ export function ProviderEditor({
             </small>
           ) : (
             <label>
-              API 地址
+              {tr("API 地址")}
               <input
-                aria-label="API 地址"
+                aria-label={tr("API 地址")}
                 type="url"
                 required
                 placeholder="https://example.org/v1"
@@ -253,7 +254,7 @@ export function ProviderEditor({
           )}
           {changed && (
             <p className="key-warning">
-              保存后将移除原服务的密钥。请填写新服务的密钥。
+              {tr("保存后将移除原服务的密钥。请填写新服务的密钥。")}
             </p>
           )}
           <label>
@@ -268,8 +269,8 @@ export function ProviderEditor({
                 maxLength={512}
                 placeholder={
                   row.configured && !changed
-                    ? "留空保留已保存的密钥"
-                    : "只保存在这台 Mac 的钥匙串"
+                    ? tr("留空保留已保存的密钥")
+                    : tr("只保存在这台 Mac 的钥匙串")
                 }
                 value={f.key}
                 onChange={(e) => patch({ key: e.target.value.trim() }, true)}
@@ -283,20 +284,20 @@ export function ProviderEditor({
                   }
                 >
                   <Download />
-                  {loading ? "正在读取…" : "获取模型"}
+                  {loading ? tr("正在读取…") : tr("获取模型")}
                 </button>
               )}
             </div>
           </label>
-          {message && <small aria-live="polite">{message}</small>}
+          {message && <small aria-live="polite">{statusText(message)}</small>}
           {ids.length > 0 && (
             <select
-              aria-label="可用模型"
+              aria-label={tr("可用模型")}
               value={ids.includes(f.model_id) ? f.model_id : ""}
               onChange={(e) => patch({ model_id: e.target.value })}
             >
               <option value="" disabled>
-                选择可用模型
+                {tr("选择可用模型")}
               </option>
               {ids.map((id) => (
                 <option key={id}>{id}</option>
@@ -313,8 +314,8 @@ export function ProviderEditor({
               maxLength={150}
               placeholder={
                 f.provider === "Doubao"
-                  ? "模型 ID 或接入点 ID"
-                  : "输入或从上方获取模型 ID"
+                  ? tr("模型 ID 或接入点 ID")
+                  : tr("输入或从上方获取模型 ID")
               }
               value={f.model_id}
               onChange={(e) => patch({ model_id: e.target.value.trim() })}
@@ -322,7 +323,7 @@ export function ProviderEditor({
           </label>
           <details className="vendor-advanced">
             <summary>
-              显示名称和用量估算
+              {tr("显示名称和用量估算")}
               <ChevronDown />
             </summary>
             {field("display_name", f.display_name, (v) =>
@@ -333,14 +334,16 @@ export function ProviderEditor({
                 field(k, f[k], (v) => patch({ [k]: v })),
               )}
             </div>
-            <small>费用可不填。若使用外币计价，请自行换算为人民币。</small>
+            <small>
+              {tr("费用可不填。若使用外币计价，请自行换算为人民币。")}
+            </small>
           </details>
           {field("is_default", f.is_default, (v) => patch({ is_default: v }))}
         </>
       ) : (
         <div className="provider-empty">
           <KeyRound />
-          先选择服务商，再填写它提供的 API 密钥和模型 ID。
+          {tr("先选择服务商，再填写它提供的 API 密钥和模型 ID。")}
         </div>
       )}
     </div>

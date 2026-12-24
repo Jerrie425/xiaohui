@@ -1,6 +1,6 @@
 {
   "productName": "Xiaohui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "org.xiaohui.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -18,6 +18,9 @@
       }
     ],
     "security": {
+      "capabilities": [
+        {"identifier":"menu-events","windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}
+      ],
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
     }
   },

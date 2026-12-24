@@ -63,7 +63,13 @@ def verify():
         ]
         run(modules, preload=True)
         run(modules[::-1])
-        run(["backend/test_ui.py", "backend/test_studio_ui.py"])
+        run(
+            [
+                "backend/test_ui.py",
+                "backend/test_studio_ui.py",
+                "backend/test_rooms_ui.py",
+            ]
+        )
 
 
 if __name__ == "__main__":

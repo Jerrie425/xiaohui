@@ -217,7 +217,13 @@ def library(c, d):
         count=len(rows),
         more=len(page) > 40,
         rows=[
-            dict(id=r.id, side=r.side, text=text, original=r.question is None)
+            dict(
+                id=r.id,
+                side=r.side,
+                text=text,
+                original=r.question is None,
+                **({"member": r.speaker} if r.speaker and r.side == "in" else {}),
+            )
             for r, text in page[-40:]
         ],
     )
