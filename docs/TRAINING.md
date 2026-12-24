@@ -68,7 +68,7 @@
 3. 选更像自己的那段。选「差不多」会移除本组投票。再点已选项也能撤销。偏好只影响当前音色本次比较的维度。手动设置优先，需要启用学习结果时把相应控制设为「随内容」。
 4. 建议分别用一句问话、一句日常陈述和一句长一点的解释来听。每次更新给近期和相似场景的反馈较高权重。音色相同、场景不同，参考语速也可能不同。
 
-**速度怎么变**　比较语速时，两段来自同一次表演。系统以相似的波形片段交叠调整时长，检查音高和转写。校准使用每秒汉字数的粗略估计，太短或包含数字、拉丁字母的台词跳过这个估计。其他情况下仍会参考快慢方向。新结果若出现明显变调或转写变差，会尝试更小的改动，必要时保留原始语音。不同句子不追求同一时长。
+**速度怎么变**　比较语速时，两段来自同一次表演。系统以相似的波形片段交叠调整时长，检查音高和转写。校准使用每秒汉字数的粗略估计，太短或包含数字、拉丁字母的台词跳过这个估计。其他情况下仍会参考快慢方向。新结果若出现明显变调或转写变差，会尝试更小的改动，必要时保留原始语音。比较“慢一点”的效果时，请保持同一句台词、情绪和停顿不变。切换表演方式会改变原始时长。安慰或犹豫时可能保留较舒缓的语速。
 
 **为什么有的句子比较慢**　「平衡」会根据句子长度、情绪和分句位置选择先试的读法。语音和内容检查都通过时可以提前结束。不确定的读字或异常噪声仍可能需要多次生成。「多挑一遍」保留更完整的比较。盲听的两段音频只在本机内存中使用，不会成为发送凭证。
 
@@ -88,7 +88,7 @@ Use **Voice preferences** to review previews and confirmed sends. Ratings on sim
 
 **Blind comparison.** Enter 4–48 characters, select speed, expression or pauses, and create a pair. Use a comma between two phrases for a pause comparison. Both samples are available for five minutes, in random order, in memory only. Play both, choose a favorite or mark a tie. Selecting the same option again removes that vote. If the two readings are too similar or unclear, use a different sentence. A sensitive context may limit comparisons of expressiveness.
 
-**Pacing.** Speed trials use one performance at two tempos. Waveform-similarity overlap-add adjusts the duration within a narrow range. The renderer checks the pitch and transcript before using the result. If they drift, it tries a smaller change or keeps the original. For suitable Mandarin lines, the app also estimates a pace in characters per second. Short lines, numbers and Latin characters do not contribute a measured rate. Ratings are scoped to one voice. Recent ratings and similar situations carry more weight. Manual settings override the learned preference.
+**Pacing.** Speed trials use one performance at two tempos. Waveform-similarity overlap-add adjusts the duration within a narrow range. The renderer checks the pitch and transcript before using the result. If they drift, it tries a smaller change or keeps the original. For suitable Mandarin lines, the app also estimates a pace in characters per second. Short lines, numbers and Latin characters do not contribute a measured rate. Ratings are scoped to one voice. Recent ratings and similar situations carry more weight. Manual settings override the learned preference. Keep the words, emotional setting and pauses fixed when checking a speed change. A new performance can have a different duration. Comforting and hesitant readings may keep a gentler pace.
 
 **Latency.** Balanced mode selects the order of candidates from the delivery style, phrase length and punctuation. It can stop after one strong candidate or compare more readings if pronunciation or acoustic checks are inconclusive. A comparison pair cannot be submitted as a WeChat message.
 
