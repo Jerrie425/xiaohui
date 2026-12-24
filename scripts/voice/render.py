@@ -1145,7 +1145,9 @@ def timed_take(line, x, rate, words, opts, deadline, cadence=None):
         return x
     try:
         source = measure(x, rate)
-        for scale in (1.0, 0.6):
+        # A smaller stretch can place a splice on a different syllable.
+        # Try the midpoint only if both previous readings failed their checks.
+        for scale in (1.0, 0.6, 0.8):
             if time.monotonic() + 0.4 > deadline:
                 break
             y = rhythm.overlap(x, rate, 1 + scale * (ratio - 1))

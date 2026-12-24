@@ -74,6 +74,34 @@ class PacingTests(TestCase):
         self.assertEqual(rhythm.factor(line, 39, lower), 1)
         self.assertEqual(rhythm.factor(line, 0.4, lower), 1)
 
+    def test_midpoint_can_preserve_an_ending_without_another_model_take(self):
+        line = "再听这一句嘛。"
+        misread = "再听这一句吧。"
+        opts = {"pace": "easy"}
+        self.assertGreater(r.transcript_cost(line, misread), 0)
+        with patch.object(
+            r, "recognize", side_effect=[misread, misread, line]
+        ) as listen:
+            result = r.timed_take(line, self.x, self.rate, 0, opts, math.inf)
+        self.assertEqual(listen.call_count, 3)
+        ratio = rhythm.factor(line, len(self.x) / self.rate, opts)
+        self.assertEqual(len(result), round(len(self.x) * (1 + 0.8 * (ratio - 1))))
+        self.assertGreater(len(result), len(self.x))
+
+    def test_pacing_stops_after_success_or_if_the_deadline_is_near(self):
+        line = "我想再听一次。"
+        opts = {"pace": "easy"}
+        with patch.object(r, "recognize", return_value=line) as listen:
+            result = r.timed_take(line, self.x, self.rate, 0, opts, math.inf)
+            self.assertGreater(len(result), len(self.x))
+            self.assertEqual(listen.call_count, 1)
+        with (
+            patch.object(r, "recognize", return_value="听错了") as listen,
+            patch.object(r.time, "monotonic", side_effect=[0, 0, 0.1, 0.75]),
+        ):
+            self.assertIs(r.timed_take(line, self.x, self.rate, 0, opts, 1), self.x)
+            self.assertEqual(listen.call_count, 2)
+
     def test_bad_retiming_keeps_original(self):
         line = "明天有时间出去走走吗？"
         opts = {"pace": "easy"}
