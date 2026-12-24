@@ -76,3 +76,43 @@ for op in ["quickPreview", "quickVoice"] {
 print(
   "Quick voice: PCM envelope, invalid frames, meter isolation, stale tickets, replay, empty target and copy checked."
 )
+
+// Two bounded PCM frames. No contact, capture, speech synthesis or playback.
+let compare = BlindListening()
+let alternate = try pcmFixture(
+  Data(contentsOf: URL(fileURLWithPath: "scripts/voice/qingyu-calm.wav")))
+for malformed in [data, data + data, data + alternate + data, Data((data + alternate).dropLast())] {
+  let invalid = try? BlindListening.unpack(malformed)
+  precondition(invalid == nil)
+}
+let both = data + alternate
+let session = try compare.install(both, voice: "qingyu", axis: "tempo")
+let info = ["session": session, "voice": "qingyu", "axis": "tempo"]
+for k in ["session", "voice", "axis", "pin", "ticket"] {
+  var bad = info
+  bad[k] = "other"
+  let refused = try? compare.sample(bad, 0)
+  precondition(refused == nil)
+}
+let picked = try compare.sample(info, 0)
+let again = try compare.sample(info, 0)
+let other = try compare.sample(info, 1)
+precondition(picked.bytes == again.bytes && other.bytes != picked.bytes)
+let listened = try compare.mark(session, index: 0)
+let replayed = try compare.mark(session, index: 0)
+precondition(listened["first"] == nil && replayed["first"] == nil)
+let done = try compare.mark(session, index: 1)
+precondition(done["first"] as? Int == (picked.bytes == data ? -1 : 1))
+let second = try compare.install(both, voice: "qingyu", axis: "pauses")
+compare.drop(session)
+let stale = try? compare.sample(info, 0)
+let newest = try? compare.sample(["session": second, "voice": "qingyu", "axis": "pauses"], 1)
+precondition(stale == nil && newest != nil)
+let timeout = try compare.install(both, voice: "qingyu", axis: "tempo", lifetime: 0)
+let late = try? compare.mark(timeout, index: 1)
+precondition(late == nil)
+let wrong = try? run([
+  "op": "blindMake", "pin": "chat", "voice": "qingyu", "text": "我想先听一听。", "axis": "tempo",
+])
+precondition(wrong == nil)
+print("Blind pair framing, isolation, expiry, replay and two-listen gating passed")

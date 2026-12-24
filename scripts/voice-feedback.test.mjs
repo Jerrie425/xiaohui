@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {
   clearFeedback,
+  chooseBlind,
+  calibratedRate,
   clearSpeech,
   readSpeech,
   writeSpeech,
@@ -100,4 +102,41 @@ assert.equal(recentSpeech(voice).length, 0);
 assert.deepEqual(readSpeech(voice), standard);
 console.log(
   "Per-utterance votes, undo, limited storage, voice separation and preview equivalence passed.",
+);
+
+const firstKey = crypto.randomUUID(),
+  secondKey = crypto.randomUUID();
+const line = "明天我会在楼下等你的。";
+chooseBlind(voice, firstKey, line, "tempo", -1, 2.5);
+chooseBlind(other, secondKey, line, "tempo", 1, 1.8);
+assert.equal(calibratedRate(voice, line), 40);
+assert.equal(calibratedRate(other, line), 56);
+assert.equal(preferences(voice, "neutral").tempo, -1);
+assert.equal(preferences(other, "neutral").tempo, 1);
+assert.equal(preferences(voice, "neutral").color, 0);
+const bKey = crypto.randomUUID();
+chooseBlind(voice, bKey, line, "pauses", -1, 3.1);
+assert.equal(calibratedRate(voice, line), 40);
+assert.equal(preferences(voice, "neutral").pauses, -1);
+assert.equal(preferences(voice, "neutral").tempo, -1);
+assert.equal(
+  JSON.parse(withSpeech("blindMake", { voice, text: line }).speechOptions)
+    .learning.rate10,
+  40,
+);
+assert.ok(!JSON.stringify(store).includes(line));
+chooseBlind(voice, firstKey, line, "tempo", 0, 0);
+assert.equal(calibratedRate(voice, line), undefined);
+assert.equal(preferences(voice, "neutral").pauses, -1);
+assert.equal(feedback(voice).length, 1);
+assert.equal(calibratedRate(other, line), 56);
+assert.throws(() => chooseBlind(voice, bKey, line, "unknown", 1, 2.3));
+assert.throws(() => chooseBlind(voice, bKey, line, "tempo", 1, Infinity));
+assert.throws(() => chooseBlind(voice, "private words", line, "tempo", 1, 2.3));
+chooseBlind(voice, bKey, "今天在 A 区 12 号出口等你。", "tempo", -1, 3.1);
+assert.equal(calibratedRate(voice, line), undefined);
+clearSpeech();
+assert.equal(feedback(other).length, 0);
+console.log(
+  "Blind A/B choice, reversible pace targets and per-voice calibration passed.",
 );

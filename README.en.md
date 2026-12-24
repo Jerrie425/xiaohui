@@ -50,6 +50,12 @@ For voice cloning, use only your own voice or one you have permission to use. Vo
 - **Quick preview** uses a reference clip without training. Aim for 5–12 seconds of clear speech.
 - **Local fine-tuning** trains a LoRA adapter. Aim for 1–5 minutes of audio, with at least 30 seconds of usable speech and four distinct segments. Compare the same line using **Reference only** and **Fine-tuned**.
 
+### Compare two readings without labels
+
+Select a voice and enter a line of 4–48 characters. Open **Blind comparison** and choose speed, expression or pauses. Click **Create pair**, play both samples and pick your favorite. The order is random. Choose **No preference** for a tie, or click a choice again to undo.
+
+Each voice learns separately. Speed votes can include an estimate of Mandarin characters per second. Set the matching control to **Automatic** to use that preference in later recordings. Changing the voice or line clears the current pair. [How calibration works](./docs/TRAINING.md#english-guide)
+
 ### Send a single voice message
 
 Log into WeChat for Mac and allow Accessibility access. Set **BlackHole 2ch** as the microphone and leave output on your speakers. Allow WeChat to use its microphone. Direct chats also need Screen Recording access for message direction. **Preview** works without the virtual input.
@@ -83,7 +89,7 @@ A separate experimental option in Chats reads visible images and stickers in new
 ## Where your data goes
 
 - **On your Mac**, Voice Studio keeps reference clips, voice profiles and tuning weights. Imported originals remain where you selected them. API keys go in macOS Keychain. Chat history is stored in an unencrypted SQLite database.
-- **Voice feedback** keeps up to 64 ratings per voice locally. The review list holds up to 60 recent lines in memory across voices and clears on exit. Existing chat history is managed separately.
+- **Voice feedback** keeps up to 64 ratings per voice locally, including paired choices and pace estimates when available. The review list holds up to 60 recent lines in memory across voices and clears on exit. Existing chat history is managed separately.
 - **Your model provider** receives the message and selected context. That can include WeChat voice transcripts, selected examples, an optional style summary, relevant notes and conversation memory. API charges may apply.
 - **Attachments** stay local. Only the approved extract is sent with a manual request. Changing the text or model requires approval again. A reply may quote content from the extract.
 - **Conversation memory** can cover the last 10, 100 or 1,000 messages, or you can turn it off. “All” makes every saved message in that chat eligible for retrieval. Recent and relevant messages take priority within the model’s context window.

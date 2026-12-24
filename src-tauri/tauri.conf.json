@@ -29,6 +29,7 @@
     "resources": {
       "../scripts/voice/render.py": "Voice/render.py",
       "../scripts/voice/prosody.py": "Voice/prosody.py",
+      "../scripts/voice/rhythm.py": "Voice/rhythm.py",
       "../scripts/voice/transcribe.py": "Voice/transcribe.py",
       "../scripts/voice/qingyu.wav": "Voice/qingyu.wav",
       "../scripts/voice/VOICE.md": "Voice/VOICE.md",

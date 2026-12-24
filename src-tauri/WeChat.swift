@@ -794,6 +794,12 @@ func run(_ args:[String:String])throws->[String:Any]{
     if op=="stop" || op=="release"{interruptVoice(args["pin"] ?? "")}
     if op=="voiceMeter" {return PreviewMeter.shared.read(args["meter"] ?? "")}
     if op=="warmVoice" {return try warmVoice(args)}
+    if op=="blindMake" {return try BlindListening.shared.make(args)}
+    if op=="blindPlay" {return try BlindListening.shared.play(args)}
+    if op=="blindDrop" {
+        if let token=args["session"] {BlindListening.shared.drop(token)}
+        return ["status":"ok"]
+    }
     if op=="quickPreview" {return try QuickSend.shared.play(args)}
     if op=="quickVoice" {return try QuickSend.shared.send(args)}
     if op=="materialPick" { return try Material.choose() }
@@ -805,6 +811,7 @@ func run(_ args:[String:String])throws->[String:Any]{
                 throw StudioError("请先把运行中的会话切到文字回复，再操作音色。")
             }
             Audition.shared.forget()
+            BlindListening.shared.drop()
             unloadSpeechWhenIdle()
             if op=="studioStart" && !hasQingyuVoice() { throw StudioError("请先安装语音包。") }
             return try VoiceStudio.shared.run(op,args:args).merging(["installed":hasQingyuVoice()]){_,new in new}
@@ -1347,7 +1354,13 @@ func warmVoice(_ args:[String:String])throws->[String:Any]{
     } catch {throw StudioError("预热失败，请检查语音包和可用内存。")}
 }
 func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false,options:String?=nil)throws->SpeechFrame{
+    try SpeechFrame(speechBytes(text,speaker,context,pin,comparison:comparison,options:options))
+}
+func speechBytes(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false,options:String?=nil,trial:String?=nil)throws->Data{
     guard !text.isEmpty,text.count<=90 else{throw Failure.input}
+    if let trial {
+        guard pin.isEmpty,!comparison,["tempo","color","pauses"].contains(trial) else{throw Failure.input}
+    }
     try VoiceStudio.shared.reserveRender()
     defer { VoiceStudio.shared.endRender() }
     try checkSpeaker(speaker)
@@ -1355,6 +1368,7 @@ func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String=
     guard pin.isEmpty || permittedVoice(pin) else{throw Failure.changed}
     guard let script=Bundle.main.url(forResource:"render",withExtension:"py",subdirectory:"Voice") else{throw Failure.input}
     var request:[String:Any]=["voice":speaker,"text":text,"context":String(context.suffix(160)),"comparison":comparison]
+    if let trial {request["trial"]=trial}
     if let raw=options {
         guard raw.utf8.count<=2800, let opts=try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? [String:Any] else { throw Failure.input }
         request["speechOptions"]=opts
@@ -1364,7 +1378,7 @@ func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String=
     let frame=try speechEngine.frame(job,python:engineRoot.appendingPathComponent("python/bin/python3"),
         script:script,root:engineRoot,environment:VoiceStudio.shared.environment,
         permitted:{pin.isEmpty || permittedVoice(pin)})
-    return try SpeechFrame(frame)
+    return frame
 }
 func synthesizeReply(_ args:[String:String])throws->[String:Any]{
     guard let pin=args["pin"],let text=args["text"],let body=args["body"],!text.isEmpty,text.count<=90 else{throw Failure.denied}

@@ -86,6 +86,7 @@ export function writeSpeech(id: string, value: Speech) {
   if (!validKey(id)) throw Error("invalid voice");
   const speech = normalizeSpeech(value);
   localStorage.setItem(prefix + id, JSON.stringify(speech));
+  updateSpeech();
   return speech;
 }
 export function clearSpeech(id?: string) {
@@ -99,7 +100,13 @@ export function clearSpeech(id?: string) {
 }
 export function withSpeech(op: string, args: Record<string, string>) {
   if (
-    !["listenDemo", "speak", "quickVoice", "quickPreview"].includes(op) ||
+    ![
+      "listenDemo",
+      "speak",
+      "quickVoice",
+      "quickPreview",
+      "blindMake",
+    ].includes(op) ||
     !validKey(args.voice)
   )
     return args;
@@ -139,7 +146,42 @@ export const voteLabels = {
   link: "更连贯",
 };
 export type Vote = keyof typeof voteLabels;
-type Preference = { key: string; scene: Scene; vote: Vote; axes: Axes };
+export type VoiceAxis = keyof Axes;
+type Preference = {
+  key: string;
+  scene: Scene;
+  vote: Vote;
+  axes: Axes;
+  pair?: VoiceAxis;
+  rate10?: number;
+};
+function safeRate(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 23 &&
+    value <= 70
+  );
+}
+function rateGoal(text: string, seconds: number, direction = 0) {
+  // Don't infer syllables from abbreviations, numbers or short reactions.
+  const count = text.match(/[㐀-鿿]/gu)?.length ?? 0;
+  if (
+    count < 5 ||
+    /[a-z0-9]/iu.test(text) ||
+    !(seconds >= 0.65 && seconds < 41)
+  )
+    return;
+  const measured = count / seconds;
+  if (!(measured >= 2 && measured <= 7.6)) return;
+  return Math.max(
+    23,
+    Math.min(70, Math.round(10 * measured * (1 + direction * 0.085))),
+  );
+}
+export function isVoiceAxis(v: unknown): v is VoiceAxis {
+  return v === "tempo" || v === "color" || v === "pauses";
+}
 export type RecentVoice = {
   key: string;
   voice: string;
@@ -218,6 +260,8 @@ export function feedback(id: string): Preference[] {
           key: row.key,
           scene: row.scene,
           vote: row.vote,
+          ...(safeRate(row.rate10) ? { rate10: row.rate10 } : {}),
+          ...(isVoiceAxis(row.pair) ? { pair: row.pair } : {}),
           axes: {
             tempo: safeAxis(axes?.tempo),
             color: safeAxis(axes?.color),
@@ -230,16 +274,26 @@ export function feedback(id: string): Preference[] {
     return [];
   }
 }
-export function preferences(id: string, scene: Scene): Axes | undefined {
+export function preferences(
+  id: string,
+  scene: Scene,
+): (Axes & { rate10?: number }) | undefined {
   const rows = feedback(id);
   if (!rows.length) return;
   const sum = { tempo: 0, color: 0, pauses: 0 };
   const weights = { ...sum };
+  let rateSum = 0,
+    rateWeight = 0;
   // More recent judgements on similar lines count the most. Opposing votes
   // can cancel, and a "like" also reinforces neutral settings.
   for (const [i, row] of rows.entries()) {
     const w = Math.pow(0.89, i) * (row.scene === scene ? 1 : 0.42);
+    if (safeRate(row.rate10)) {
+      rateSum += row.rate10 * w;
+      rateWeight += w;
+    }
     for (const k of ["tempo", "color", "pauses"] as const) {
+      if (row.pair && row.pair !== k) continue;
       if (row.axes[k] || row.vote === "like") {
         sum[k] += w * row.axes[k];
         weights[k] += w;
@@ -261,7 +315,55 @@ export function preferences(id: string, scene: Scene): Axes | undefined {
     color: discrete("color"),
     pauses: discrete("pauses"),
   };
-  return Object.values(axes).some(Boolean) ? axes : undefined;
+  if (!Object.values(axes).some(Boolean)) return;
+  return axes.tempo && rateWeight
+    ? { ...axes, rate10: Math.round(rateSum / rateWeight) }
+    : axes;
+}
+export function calibratedRate(voice: string, text: string) {
+  return preferences(voice, sceneFor(text, readSpeech(voice)))?.rate10;
+}
+function commitVotes(voice: string, next: Preference[]) {
+  if (next.length)
+    localStorage.setItem(
+      feedbackPrefix + voice,
+      JSON.stringify(next.slice(0, 64)),
+    );
+  else localStorage.removeItem(feedbackPrefix + voice);
+  updateSpeech();
+}
+// A paired choice is local to a voice and a single dimension. No session token,
+// sentence, chat metadata, sound, model prompt or per-utterance timestamp is saved.
+export function chooseBlind(
+  voice: string,
+  key: string,
+  text: string,
+  axis: VoiceAxis,
+  direction: -1 | 0 | 1,
+  seconds: number,
+) {
+  if (
+    !validKey(voice) ||
+    !/^[a-f0-9-]{36}$/.test(key) ||
+    !isVoiceAxis(axis) ||
+    ![-1, 0, 1].includes(direction) ||
+    (direction !== 0 && !(seconds > 0.15 && seconds < 41))
+  )
+    throw Error("invalid comparison");
+  const next = feedback(voice).filter((r) => r.key !== key);
+  if (direction) {
+    const axes: Axes = { tempo: 0, color: 0, pauses: 0 };
+    axes[axis] = direction;
+    next.unshift({
+      key,
+      scene: sceneFor(text, readSpeech(voice)),
+      pair: axis,
+      vote: "like",
+      axes,
+      rate10: axis === "tempo" ? rateGoal(text, seconds) : undefined,
+    });
+  }
+  commitVotes(voice, next);
 }
 export function rateSpeech(key: string, vote: Vote) {
   const item = recent.find((r) => r.key === key);
@@ -277,14 +379,18 @@ export function rateSpeech(key: string, vote: Vote) {
           color: vote === "lively" ? 1 : vote === "calmer" ? -1 : 0,
           pauses: vote === "breathe" ? 1 : vote === "link" ? -1 : 0,
         };
-  if (!undo) next.unshift({ key, scene: item.scene, vote, axes });
-  if (next.length)
-    localStorage.setItem(
-      feedbackPrefix + item.voice,
-      JSON.stringify(next.slice(0, 64)),
-    );
-  else localStorage.removeItem(feedbackPrefix + item.voice);
-  updateSpeech();
+  if (!undo)
+    next.unshift({
+      key,
+      scene: item.scene,
+      vote,
+      axes,
+      rate10:
+        vote === "like" || axes.tempo
+          ? rateGoal(item.text, item.seconds, vote === "like" ? 0 : axes.tempo)
+          : undefined,
+    });
+  commitVotes(item.voice, next);
 }
 export function clearFeedback(id?: string) {
   if (id) {

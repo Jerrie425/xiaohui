@@ -308,3 +308,134 @@ func playPreview(_ frame: SpeechFrame, meter: String?) throws {
   defer { PreviewMeter.shared.finish(meter) }
   RunLoop.current.run(until: Date().addingTimeInterval(sound.duration + 0.2))
 }
+
+// Blind listening uses separate, replayable memory. A listening session is
+// never a send ticket. No chat, draft or virtual input is needed for playback.
+final class BlindListening: @unchecked Sendable {
+  static let shared = BlindListening()
+  private let lock = NSLock()
+  private var pair: Pair?
+  private var active = false
+
+  private struct Pair {
+    let token: String
+    let voice: String
+    let axis: String
+    let expires: TimeInterval
+    let samples: [SpeechFrame]
+    let secondFirst: Bool
+    var heard = Set<Int>()
+  }
+  private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+  static func unpack(_ data: Data) throws -> [SpeechFrame] {
+    guard data.count > 88, data.count < 4_100_000 else { throw Failure.input }
+    let cut = 44 + data.dropFirst(40).prefix(4).reversed().reduce(0) { $0 * 256 + Int($1) }
+    guard cut > 44, cut < data.count - 44 else { throw Failure.input }
+    let first = try SpeechFrame(Data(data.prefix(cut)))
+    let second = try SpeechFrame(Data(data.dropFirst(cut)))
+    guard first.bytes != second.bytes else { throw Failure.input }
+    return [first, second]
+  }
+
+  func drop(_ token: String? = nil) {
+    lock.lock()
+    defer { lock.unlock() }
+    if token == nil || token == pair?.token { pair = nil }
+  }
+
+  private func start() throws {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !active else { throw StudioError("请等待本次盲听完成。") }
+    active = true
+  }
+
+  private func finish() {
+    lock.lock()
+    active = false
+    lock.unlock()
+  }
+
+  func install(_ data: Data, voice: String, axis: String, lifetime: TimeInterval = 300) throws
+    -> String
+  {
+    let clips = try Self.unpack(data)
+    let token = UUID().uuidString
+    let flip = Bool.random()
+    lock.lock()
+    pair = Pair(
+      token: token, voice: voice, axis: axis, expires: now + lifetime,
+      samples: flip ? [clips[1], clips[0]] : clips, secondFirst: flip)
+    lock.unlock()
+    DispatchQueue.global().asyncAfter(deadline: .now() + lifetime) { [weak self] in
+      self?.drop(token)
+    }
+    return token
+  }
+
+  func make(_ args: [String: String]) throws -> [String: Any] {
+    guard let voice = args["voice"], let axis = args["axis"],
+      ["tempo", "color", "pauses"].contains(axis),
+      let line = args["text"], (4...48).contains(line.count),
+      let checked = try? previewSentence(line, sample: ("", "")), checked.0 == line,
+      args["pin"] == nil, args["ticket"] == nil
+    else { throw StudioError("请填入 4 至 48 字的盲听台词。") }
+    let scene = args["context"] ?? ""
+    guard scene.unicodeScalars.count <= 160, !scene.contains("<|"), !scene.contains("|||") else {
+      throw Failure.input
+    }
+    try start()
+    defer { finish() }
+    drop()
+    try VoiceStudio.shared.reserveRender()
+    defer { VoiceStudio.shared.endRender() }
+    try checkSpeaker(voice)
+    do {
+      let bytes = try speechBytes(line, voice, scene, options: args["speechOptions"], trial: axis)
+      let token = try install(bytes, voice: voice, axis: axis)
+      return ["status": "ok", "session": token]
+    } catch {
+      throw StudioError("没有生成两段清晰且有差异的语音，试试换句带停顿的台词。")
+    }
+  }
+
+  func sample(_ args: [String: String], _ index: Int) throws -> SpeechFrame {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let p = pair, p.token == args["session"], p.voice == args["voice"],
+      p.axis == args["axis"], p.expires > now, p.samples.indices.contains(index),
+      args["pin"] == nil, args["ticket"] == nil
+    else { throw StudioError("盲听已过期，请重新生成。") }
+    return p.samples[index]
+  }
+
+  func mark(_ token: String, index: Int) throws -> [String: Any] {
+    lock.lock()
+    defer { lock.unlock() }
+    guard var p = pair, p.token == token, p.expires > now, p.samples.indices.contains(index) else {
+      throw StudioError("盲听已过期，请重新生成。")
+    }
+    p.heard.insert(index)
+    pair = p
+    var result = p.samples[index].summary
+    result["status"] = "ok"
+    // Expose the mapping only after both clips have finished.
+    if p.heard.count == 2 { result["first"] = p.secondFirst ? 1 : -1 }
+    return result
+  }
+
+  func play(_ args: [String: String]) throws -> [String: Any] {
+    guard let token = args["session"], let which = args["which"], ["0", "1"].contains(which),
+      let index = Int(which), let voice = args["voice"]
+    else { throw Failure.input }
+    try start()
+    defer { finish() }
+    try VoiceStudio.shared.reserveRender()
+    defer { VoiceStudio.shared.endRender() }
+    try checkSpeaker(voice)
+    let frame = try sample(args, index)
+    try playPreview(frame, meter: args["meter"])
+    return try mark(token, index: index)
+  }
+}
