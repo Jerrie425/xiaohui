@@ -41,9 +41,13 @@ Compile the native message and window geometry fixtures without attaching to WeC
 ```bash
 checks=$(mktemp -d)
 xcrun swiftc -target arm64-apple-macosx15.0 \
-  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift scripts/geometry/main.swift \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift scripts/geometry/main.swift \
   -o "$checks/geometry"
 "$checks/geometry"
+xcrun swiftc -target arm64-apple-macosx15.0 \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift scripts/material/main.swift \
+  -o "$checks/material"
+"$checks/material"
 ```
 
 After installing the voice pack in Voice Studio, run the speech checks from the project root. This uses the installed runtime read-only and temporary profiles. Pass a second argument to the last command only if you have permission to use that recording for local training.
@@ -61,7 +65,7 @@ To exercise the voice worker without sending anything, use the same temporary fo
 
 ```bash
 xcrun swiftc -target arm64-apple-macosx15.0 \
-  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift scripts/voice-worker/main.swift \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift scripts/voice-worker/main.swift \
   -o "$checks/voice-worker"
 "$checks/voice-worker" "$engine/python/bin/python3"
 "$checks/voice-worker" "$engine/python/bin/python3" "$HOME"
@@ -76,6 +80,8 @@ bash scripts/build-mac.sh
 ```
 
 The build signs the app locally with an ad hoc signature. It does not submit it to Apple for notarization. The smoke test uses a new temporary home, an empty data directory and a keyless preview. Avoid pointing test runs at a real profile.
+
+For synthetic screenshots, set `XIAOHUI_UI_PREVIEW` to an empty temporary directory when running `scripts/verify-isolation.py`. Inspect the generated screenshots. Use `welcome.png`, `chats.png`, `memory.png` and `active.png` (saved as `chats.en.png`) in `assets/readme/`. The test fixtures use a mock model and a simulated WeChat bridge.
 
 To update the silent demo, build the UI, install Pillow and imageio-ffmpeg in the development environment, then run `python scripts/demo/record.py`. The harness uses Chrome, the actual compiled UI and offline synthetic data. Inspect both the GIF and still image before committing. Keep the [Chinese](README.md) and [English](README.en.md) guides consistent.
 

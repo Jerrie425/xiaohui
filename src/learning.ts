@@ -107,26 +107,143 @@ export function profileOf(rows: Feature[]) {
     .filter(Boolean)
     .join("，");
 }
-export function learned(key: string): Feature[] {
+// Votes are fixed categories and length bands, never model-authored text.
+// Keeping checkpoints in the same value makes each training update atomic.
+export const choices = [
+  "like",
+  "short",
+  "expand",
+  "warm",
+  "direct",
+  "noQuestion",
+] as const;
+export type Choice = (typeof choices)[number];
+type Vote = { id: number; value: Choice; size: number };
+type Frame = { rows: Feature[]; votes: Vote[]; updated: number };
+type Learning = Frame & { undo: Frame[] };
+function frame(value: any): Frame {
+  const rows: Feature[] = Array.isArray(value?.rows)
+    ? value.rows
+        .slice(-120)
+        .filter(
+          (f: Feature) =>
+            f &&
+            typeof f.id === "string" &&
+            f.id.length <= 190 &&
+            Number.isInteger(f.n) &&
+            f.n > 0 &&
+            f.n <= 300 &&
+            [f.q, f.e, f.end, f.emoji].every((n) => n === 0 || n === 1),
+        )
+        .map(({ id, n, q, e, end, emoji, marker }: Feature) => ({
+          id,
+          n,
+          q,
+          e,
+          end,
+          emoji,
+          marker: markers.includes(marker) ? marker : "",
+        }))
+    : [];
+  const votes: Vote[] = Array.isArray(value?.votes)
+    ? value.votes
+        .slice(-30)
+        .filter(
+          (f: Vote) =>
+            f &&
+            Number.isSafeInteger(f.id) &&
+            f.id > 0 &&
+            choices.includes(f.value) &&
+            [1, 2, 3].includes(f.size),
+        )
+        .map(({ id, value, size }: Vote) => ({ id, value, size }))
+    : [];
+  return {
+    rows,
+    votes,
+    updated: Number.isSafeInteger(value?.updated) ? value.updated : 0,
+  };
+}
+export function training(key: string): Learning {
   try {
-    const items = JSON.parse(localStorage.getItem(prefix + key) || "[]");
-    return items
-      .slice(-120)
-      .filter(
-        (f: Feature) =>
-          f &&
-          typeof f.id === "string" &&
-          Number.isInteger(f.n) &&
-          f.n > 0 &&
-          f.n <= 300 &&
-          [f.q, f.e, f.end, f.emoji].every((n) => n === 1 || n === 0),
-      );
+    const raw = JSON.parse(localStorage.getItem(prefix + key) || "null");
+    return {
+      ...frame(Array.isArray(raw) ? { rows: raw } : raw),
+      undo: Array.isArray(raw?.undo) ? raw.undo.slice(-3).map(frame) : [],
+    };
   } catch {
-    return [];
+    return { ...frame({}), undo: [] };
   }
 }
+export function learned(key: string): Feature[] {
+  return training(key).rows;
+}
+function storeFrame(key: string, state: Learning) {
+  localStorage.setItem(prefix + key, JSON.stringify(state));
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent("xiaohui-training", { detail: key }));
+  return state;
+}
+function save(key: string, state: Learning, patch: Partial<Frame>) {
+  return storeFrame(key, {
+    ...frame({ ...state, ...patch, updated: Date.now() }),
+    undo: [...state.undo, frame(state)].slice(-3),
+  });
+}
+export function rewind(key: string) {
+  const state = training(key);
+  const past = state.undo.at(-1);
+  return past
+    ? storeFrame(key, { ...past, undo: state.undo.slice(0, -1) })
+    : state;
+}
+export function vote(key: string, id: number, value: Choice, length: number) {
+  const state = training(key);
+  if (!Number.isSafeInteger(id) || id <= 0 || !choices.includes(value))
+    return state;
+  const prior = state.votes.find((v) => v.id === id);
+  const votes = state.votes.filter((v) => v.id !== id);
+  if (prior?.value !== value)
+    votes.push({ id, value, size: length <= 12 ? 1 : length <= 34 ? 2 : 3 });
+  return save(key, state, { votes: votes.slice(-30) });
+}
+export function hints(votes: Vote[]) {
+  const recent = votes.slice(-12).reverse();
+  const result: string[] = [];
+  const instruction = recent.find(
+    (v) => v.value === "short" || v.value === "expand",
+  );
+  if (instruction)
+    result.push(
+      instruction.value === "short" ? "回答再短一点" : "可以多讲两句",
+    );
+  else {
+    const likes = recent
+      .filter((v) => v.value === "like")
+      .map((v) => v.size)
+      .sort();
+    if (likes.length >= 2)
+      result.push(
+        ["更喜欢短句", "喜欢一两句完整的话", "喜欢讲得具体一些"][
+          likes[Math.floor(likes.length / 2)] - 1
+        ],
+      );
+  }
+  const tone = recent.find((v) => v.value === "warm" || v.value === "direct");
+  if (tone) result.push(tone.value === "warm" ? "多一点体贴" : "直接说重点");
+  if (recent.some((v) => v.value === "noQuestion")) result.push("少用问句收尾");
+  return result;
+}
+export function guidance(key: string, learn: boolean) {
+  const state = training(key);
+  return [learn ? profileOf(state.rows) : "", ...hints(state.votes)]
+    .filter(Boolean)
+    .join("，")
+    .slice(0, 220);
+}
 export function train(key: string, items: { id: string; text: string }[]) {
-  const old = learned(key);
+  const state = training(key);
+  const old = state.rows;
   const seen = new Set(old.map((f) => f.id));
   const add: Feature[] = [];
   for (const row of items) {
@@ -137,7 +254,7 @@ export function train(key: string, items: { id: string; text: string }[]) {
     }
   }
   const next = [...old, ...add].slice(-120);
-  if (add.length) localStorage.setItem(prefix + key, JSON.stringify(next));
+  if (add.length) save(key, state, { rows: next });
   return next;
 }
 export function clearLearning(key?: string) {

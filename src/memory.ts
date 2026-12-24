@@ -1,3 +1,4 @@
+import { paceOf, type Pace } from "./turn";
 import { clearLearning, validNotes, type Note } from "./learning";
 import { groupRule, defaultGroup, type GroupRule } from "./participation";
 import type { Research } from "./references";
@@ -46,6 +47,7 @@ export type VoiceProfile = {
 };
 export type Preferences = {
   group: GroupRule;
+  pace: Pace;
   learn: boolean;
   notes: Note[];
   speaker: string;
@@ -53,6 +55,7 @@ export type Preferences = {
   guide: string;
   corrections: Correction[];
   listen: boolean;
+  pictures: boolean;
   speech: SpeechMode;
   online: boolean;
   relationship: string;
@@ -77,6 +80,7 @@ export type Preview = {
   side: "in" | "out";
   text: string;
   original: boolean;
+  topic?: string;
   member?: string;
 };
 export type Library = { rows: Preview[]; count: number; more: boolean };
@@ -95,6 +99,7 @@ export function readPreferences(key: string): Preferences {
   const fallback = {
     memory: empty(),
     group: defaultGroup,
+    pace: "natural" as Pace,
     learn: false,
     notes: [] as Note[],
     speaker: VOICE as string,
@@ -102,6 +107,7 @@ export function readPreferences(key: string): Preferences {
     guide: "",
     corrections: [] as Correction[],
     listen: true,
+    pictures: false,
     speech: "text" as SpeechMode,
     examples: preset,
     online: false,
@@ -121,6 +127,7 @@ export function readPreferences(key: string): Preferences {
       return fallback;
     return {
       group: groupRule(saved.group),
+      pace: paceOf(saved.pace),
       learn: saved.learn === true,
       notes: validNotes(saved.notes),
       // A removed custom voice must never silently become another voice.
@@ -139,6 +146,7 @@ export function readPreferences(key: string): Preferences {
             : "已移除的音色",
       guide: typeof saved.guide === "string" ? saved.guide.slice(0, 160) : "",
       listen: saved.listen !== false,
+      pictures: saved.pictures === true,
       speech: saved.speech === "always" ? "always" : "text",
       corrections: Array.isArray(saved.corrections)
         ? saved.corrections
@@ -173,10 +181,12 @@ export function persist(key: string, p: Preferences) {
     prefix + key,
     JSON.stringify({
       group: p.group,
+      pace: paceOf(p.pace),
       learn: p.learn,
       notes: validNotes(p.notes),
       online: p.online,
       listen: p.listen,
+      pictures: p.pictures,
       speaker: p.speaker,
       speakerName: p.speakerName,
       guide: p.guide,

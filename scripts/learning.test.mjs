@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import {
   observeLine,
+  training,
+  vote,
+  rewind,
+  hints,
+  guidance,
   train,
   profileOf,
   learned,
@@ -65,7 +70,27 @@ assert.equal(
   forSpeaker([...Array(12).fill(all), note], member, 1000).at(-1),
   note.text,
 );
+assert.equal(training("one").undo.length, 2);
+assert.equal(rewind("one").rows.length, 2);
+assert.equal(learned("two").length, 120);
+vote("one", 1, "like", 9);
+vote("one", 2, "like", 7);
+assert.match(guidance("one", false), /更喜欢短句/);
+vote("one", 2, "warm", 9);
+vote("one", 3, "short", 15);
+vote("one", 4, "expand", 20);
+assert.equal(training("one").undo.length, 3);
+assert.deepEqual(hints(training("one").votes), ["可以多讲两句", "多一点体贴"]);
+assert.ok(!guidance("two", false));
+assert.deepEqual(hints(rewind("one").votes), ["回答再短一点", "多一点体贴"]);
+vote("one", 3, "short", 15);
+assert.equal(guidance("one", false), "多一点体贴");
+assert.ok(!JSON.stringify(storage).includes("我知道啦"));
+storage["xiaohui.learn.v2.legacy"] = JSON.stringify(counts);
+assert.equal(learned("legacy").length, 3);
+assert.equal(training("legacy").votes.length, 0);
 clearLearning("one");
+assert.equal(rewind("one").rows.length, 0);
 assert.equal(learned("one").length, 0);
 assert.equal(learned("two").length, 120);
 clearLearning();

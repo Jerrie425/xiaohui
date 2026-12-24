@@ -153,7 +153,13 @@ def fit(model, clips, reference, destination, report, *, seed=341):
     optimizer = optim.AdamW(learning_rate=0.00035, weight_decay=0.01)
     step_fn = nn.value_and_grad(estimator, objective)
     steps = max(48, min(480, ceil(count * 4 / BATCH)))
-    validation = batch(val, mx.arange(min(128, val_count)))
+    # Cover the entire held-out recording set instead of just its first few
+    # sentences. Reuse the same noise and times for every checkpoint.
+    take = min(128, val_count)
+    indices = mx.array(
+        [(i * val_count + val_count // 2) // take for i in range(take)], dtype=mx.int32
+    )
+    validation = batch(val, indices)
     mx.eval(validation)
 
     def metric():

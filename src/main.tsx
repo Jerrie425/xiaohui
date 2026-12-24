@@ -11,6 +11,8 @@ import { invoke } from "@tauri-apps/api/core";
 import * as Switch from "@radix-ui/react-switch";
 import {
   AudioLines,
+  House,
+  BookOpen,
   MessageSquareText,
   Users,
   ChevronDown,
@@ -37,8 +39,10 @@ import {
 import { clearDelivery } from "./delivery";
 import Auto from "./auto";
 import Welcome from "./Welcome";
+import Attachment, { sensitiveExtract, type Material } from "./Material";
 import {
   ProviderEditor,
+  destination,
   vendorName,
   type Config,
   type Vendor,
@@ -48,6 +52,7 @@ import logo from "./icon.svg";
 import "./style.css";
 import "./polish.css";
 import "./update.css";
+import "./desk.css";
 type Row = Record<string, any>;
 const pages = [
   "AI 聊天",
@@ -60,6 +65,7 @@ const pages = [
   "微信自动回复",
   "声音工作室",
   "首页",
+  "记忆中心",
 ];
 const icons = [
   MessageSquareText,
@@ -71,6 +77,8 @@ const icons = [
   Settings,
   Sparkles,
   AudioLines,
+  House,
+  BookOpen,
 ];
 const paths = [
   "",
@@ -223,6 +231,7 @@ function App() {
     [subject, setSubject] = useState(""),
     [research, setResearch] = useState<Research>(),
     [myVoice, setVoice] = useState(true);
+  const [attachment, attach] = useState<Material>();
   const [autoName, setAutoName] = useState("");
   const [db, set] = useState<Row>({}),
     [contact, C] = useState(0),
@@ -253,6 +262,10 @@ function App() {
     current = get("conversations", conv),
     ai = get("profiles", profile),
     config = get("models", model);
+  const endpoint = destination(config as Config);
+  useEffect(() => {
+    attach((data) => (data ? { ...data, approved: "" } : undefined));
+  }, [endpoint, contact, page, model]);
   const liveCount = overview.rooms.filter((r) => r.running).length;
   const heldCount = overview.rooms.filter((r) => r.held && !r.busy).length;
   const selectedRoom = overview.rooms.find((r) => r.id === overview.selected);
@@ -353,6 +366,7 @@ function App() {
       return;
     const item = get("conversations", id);
     V(id);
+    attach(undefined);
     C(item?.contact_id || cid);
     T("");
     R("");
@@ -445,9 +459,28 @@ function App() {
   }
   function draft(regenerate = false) {
     if (!config) throw Error("请先在模型管理中选择服务商和模型");
-    if (!text.trim()) throw Error("请先输入好友消息");
+    if (!text.trim() && !attachment) throw Error("请先输入好友消息");
+    if (
+      attachment &&
+      (!attachment.text.trim() ||
+        !endpoint ||
+        attachment.approved !== endpoint ||
+        sensitiveExtract(attachment.text))
+    )
+      throw Error("请核对并授权本次使用的资料");
     return {
-      text,
+      text: text.trim()
+        ? text
+        : "请帮我解释一下这份资料，提炼重点和需要注意的细节。",
+      ...(attachment
+        ? {
+            material: {
+              kind: attachment.kind,
+              text: attachment.text,
+              destination: endpoint,
+            },
+          }
+        : {}),
       extra,
       online,
       subject: online ? subject : "",
@@ -466,6 +499,7 @@ function App() {
     const d = draft(regen);
     if (!config?.configured) throw Error("请先在模型管理中填写密钥");
     B(true);
+    if (attachment) attach({ ...attachment, approved: "" });
     setResearch(undefined);
     R("");
     try {
@@ -647,8 +681,16 @@ function App() {
           inMenu ? "menu-item" : id === 6 ? "settings-link" : "nav-item"
         }
       >
-        {(inMenu || id === 6) && <Icon />}
-        {id !== 6 && <span>{name}</span>}
+        <Icon />
+        <span>
+          {id === 7
+            ? tr("会话")
+            : id === 10
+              ? tr("记忆")
+              : id === 8
+                ? tr("声音")
+                : name}
+        </span>
         {id === 7 && autoName && <i className="ready" />}
       </button>
     );
@@ -668,14 +710,21 @@ function App() {
             <strong>{tr("小回")}</strong>
           </button>
           <div className="nav-main">
-            {navigation(0)}
+            {navigation(9)}
             {db.version.platform === "darwin" && (
               <>
                 {navigation(7)}
+                {navigation(10)}
                 {navigation(8)}
               </>
             )}
-            {navigation(2)}
+            {navigation(6)}
+          </div>
+          <div className="system-tools">
+            <div className="nav-shortcuts">
+              {navigation(0)}
+              {navigation(2)}
+            </div>
             <div className="nav-menu">
               <button
                 className="nav-item menu-button"
@@ -687,7 +736,7 @@ function App() {
                 data-active={[1, 3, 4, 5].includes(page)}
                 onClick={() => setMore(!more)}
               >
-                {tr("更多管理")}
+                <span>{tr("更多管理")}</span>
                 <ChevronDown />
               </button>
               {more && (
@@ -696,8 +745,6 @@ function App() {
                 </div>
               )}
             </div>
-          </div>
-          <div className="system-tools">
             <button
               className="language-button"
               aria-label={
@@ -707,7 +754,6 @@ function App() {
             >
               {language === "en" ? "中文" : "EN"}
             </button>
-            {navigation(6)}
           </div>
         </div>
       </nav>
@@ -798,9 +844,16 @@ function App() {
           </header>
         )}
         {db.version.platform === "darwin" && (
-          <main className="manage automations" hidden={page !== 7}>
+          <main
+            className={
+              "manage automations" + (page === 10 ? " memory-area" : "")
+            }
+            hidden={page !== 7 && page !== 10}
+          >
             <Auto
               visible={page === 7}
+              memoryPage={page === 10}
+              openRooms={() => go(7)}
               onActive={setAutoName}
               reportRooms={setOverview}
               model={model}
@@ -828,7 +881,7 @@ function App() {
           />
         ) : page === 8 ? (
           <VoiceStudio />
-        ) : page === 7 ? null : !page ? (
+        ) : page === 7 || page === 10 ? null : !page ? (
           <div className="columns">
             <main
               className={
@@ -934,7 +987,13 @@ function App() {
                     {tr("好友消息")}
                   </b>
                   <div className="flex-1" />
-                  <button disabled={busy} onClick={() => T("")}>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      T("");
+                      attach(undefined);
+                    }}
+                  >
                     {tr("清空")}
                   </button>
                   <button
@@ -959,6 +1018,23 @@ function App() {
                       generate();
                   }}
                 />
+                {db.version.platform === "darwin" && (
+                  <Attachment
+                    data={attachment}
+                    update={attach}
+                    target={endpoint}
+                    label={
+                      config
+                        ? [
+                            config.display_name,
+                            config.model_id,
+                            config.base_url,
+                          ].join(" · ")
+                        : ""
+                    }
+                    busy={busy}
+                  />
+                )}
                 <div className="line lookup">
                   <label>
                     <input

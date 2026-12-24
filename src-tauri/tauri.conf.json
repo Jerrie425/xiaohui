@@ -1,6 +1,6 @@
 {
   "productName": "Xiaohui",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "org.xiaohui.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -28,6 +28,7 @@
     "active": true,
     "resources": {
       "../scripts/voice/render.py": "Voice/render.py",
+      "../scripts/voice/transcribe.py": "Voice/transcribe.py",
       "../scripts/voice/qingyu.wav": "Voice/qingyu.wav",
       "../scripts/voice/VOICE.md": "Voice/VOICE.md",
       "../scripts/voice/qingyu-calm.wav": "Voice/qingyu-calm.wav",

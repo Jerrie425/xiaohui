@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { readTurn, combine, quietMs } from "../src/turn.ts";
+import {
+  readTurn,
+  combine,
+  quietMs,
+  paceOf,
+  listenMs,
+  sendDelay,
+} from "../src/turn.ts";
 
 const make = (id, member = "m1", text = id, props = {}) => ({
   id,
@@ -61,4 +68,32 @@ assert.deepEqual(combine([a, make("v", "m1", "转写", { kind: "voice" }), c]), 
   text: "a\n转写\nc",
 });
 assert.equal(combine([a]).proof, a.proof);
-console.log("17 turn checks passed");
+assert.equal(paceOf("unrecognized"), "natural");
+assert.equal(paceOf("fast"), "fast");
+assert.ok(listenMs("我跟你说") > listenMs("你到了吗？"));
+assert.ok(listenMs("等一下", "patient") > listenMs("等一下", "natural"));
+assert.ok(listenMs("我跟你说", "fast") < listenMs("好的"));
+assert.ok(
+  sendDelay("行呀", 0, false, "natural") <
+    sendDelay("下午再带那本书过来就好", 0, false, "natural"),
+);
+assert.equal(sendDelay("好的", 0, true, "natural"), 280);
+assert.equal(ids([make("a", "m1", "我跟你说"), b], { times: [0, 3500] }), "ab");
+assert.equal(
+  ids([make("a", "m1", "明天几点？"), b], { times: [0, 1850] }),
+  "a",
+);
+assert.equal(
+  ids([make("a", "m1", "等一下"), other, b], { times: [0, 100, 200] }),
+  "a",
+);
+assert.equal(
+  run([make("a", "m1", "我跟你说"), make("b", "m1", "还有")], {
+    times: [0, 3500],
+    now: 3550,
+  }).remaining,
+  2950,
+);
+console.log(
+  "Burst, adaptive waits, response pace and speaker boundaries passed.",
+);

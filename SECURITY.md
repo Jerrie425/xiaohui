@@ -18,6 +18,8 @@
 | 模型密钥 | macOS 钥匙串的 `org.xiaohui.desktop` 服务。本地服务进程可能在运行期间缓存已授权的密钥。更换服务商、地址或删除配置时清除相应凭据。泄露时请立即到服务商控制台吊销并换新。 |
 | 消息、好友、模型配置、用量和导入记忆 | 默认保存在 `~/Library/Application Support/XiaohuiOpen/assistant.db`。SQLite 文件本身未加密。应用内网页存储另有会话设置、口吻样例、记忆引用和发送状态。请保护好本机账户和备份。 |
 | 录音和权重 | `~/Library/Application Support/XiaohuiOpen/voice/1/voices/` 下每个音色有独立目录。参考音、授权标记、元数据和微调权重没有单独加密。临时片段仅用于本机处理。删除音色不会删除你选择的原文件或系统备份。 |
+| 手动添加的资料 | 文件在 Mac 上读取，内容预览可编辑。核对后授权的提取文字和画面标签会随本次请求发给当前模型，回复可能引用其中的片段。PDF、视频和长录音只提取一部分。 |
+| 图片与表情 | 微信自动识别为实验功能，默认关闭。需要屏幕录制权限。仅在本机分析可见区域，识别结果可能发给所选模型并写入本地聊天历史。确认来源或边界失败会跳过，误识别仍有可能。 |
 | 模型请求 | 消息文本、选择的资料、口吻示例、纠正样例、记忆、微信语音转写和检索片段可能发送到所选服务商。具体以启用的功能为准。自动发送支持[应用列出的官方接口](docs/PROVIDERS.md)，手动模式也可使用你填写的自定义地址。 |
 | 外部连接 | 语音包安装和修复需要访问 GitHub、Python 包下载源与 Hugging Face。声音工作室不上传录音。开启联网检索后，提取的主题可能会发给 DuckDuckGo 和维基百科。生成语音回复时，聊天模型仍会收到用于生成文字的上下文。 |
 
@@ -30,6 +32,8 @@
 ## English overview
 
 Xiaohui drives WeChat’s desktop interface on a signed-in Mac. Auto-replies and optional proactive messages can be sent directly. Obtain permission from participants and speakers first. Disclose use of generated replies and synthetic voices. Verify the selected chat, model, memory scope and output mode. Pause all sessions if delivery is uncertain. Inspect WeChat before sending anything again.
+
+Manual attachments are processed on your Mac. Only the reviewed extract is provided for a single model request. The resulting reply can quote it. Experimental automatic image recognition in WeChat is off by default and needs Screen Recording permission. When enabled, extracted text or visual labels from a visible image can be shared with your model and saved in history. Treat recognized content as untrusted. Check names, dates and numbers before sending.
 
 API keys use macOS Keychain. The local database, WebView data and voice files are not individually encrypted. The table above gives their locations. Selected context can go to your provider. Optional search can send topics to DuckDuckGo and Wikipedia. Installing the voice pack contacts download hosts. Voice import, fine-tuning and synthesis run locally. Sending a voice message delivers synthesized audio through WeChat. Clearing chat data leaves voice profiles, original audio and external backups in place. Remove these separately.
 

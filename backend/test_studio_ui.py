@@ -147,12 +147,29 @@ def test_voice_studio(isolated_backend, tmp_path, monkeypatch, launch_ui):
             expect(btn("微调后")).to_be_visible()
             page.get_by_text("查看训练结果", exact=True).click()
             shot("compare")
+            page.locator(".speech-editor summary").click()
+            page.get_by_label("语速", exact=True).select_option("easy")
+            page.get_by_label("情绪表现", exact=True).select_option("expressive")
+            page.get_by_label("候选筛选", exact=True).select_option("best")
+            page.get_by_label("原词", exact=True).fill("AI")
+            page.get_by_label("读音", exact=True).fill("诶爱")
+            btn("添加读音").click()
+            page.get_by_label("试听内容", exact=True).fill("这个AI真方便。")
+            shot("delivery")
             btn("仅参考音").click()
             btn("微调后").click()
             demos = page.evaluate("ops.filter(v=>v.op==='listenDemo')")
             assert [d["comparison"] for d in demos] == ["yes", "no"]
             assert demos[0]["voice"] == demos[1]["voice"] == "v_" + "a" * 32
             assert demos[0]["text"] == demos[1]["text"]
+            opts = json.loads(demos[1]["speechOptions"])
+            assert opts == {
+                "pace": "easy",
+                "tone": "expressive",
+                "quality": "best",
+                "lexicon": [["AI", "诶爱"]],
+            }
+            assert demos[0]["speechOptions"] == demos[1]["speechOptions"]
             assert "练习稿 · 星期六" not in page.evaluate(
                 "JSON.stringify(localStorage)"
             )
@@ -164,6 +181,9 @@ def test_voice_studio(isolated_backend, tmp_path, monkeypatch, launch_ui):
             expect(btn("一键本机微调")).to_be_disabled()
             assert not page.evaluate(
                 "ops.some(v=>!v.op.startsWith('studio') && v.op!=='listenDemo')"
+            )
+            assert not page.evaluate(
+                "Object.keys(localStorage).some(k=>k.startsWith('xiaohui.speech.'))"
             )
             assert not errors
             chrome.close()

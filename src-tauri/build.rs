@@ -20,6 +20,7 @@ fn main() {
                 &format!("{arch}-apple-macosx15.0"),
                 "WeChat.swift",
                 "VoiceStudio.swift",
+                "Media.swift",
                 "-o",
                 &lib
             ])
@@ -28,6 +29,7 @@ fn main() {
             .success());
         println!("cargo:rerun-if-changed=WeChat.swift");
         println!("cargo:rerun-if-changed=VoiceStudio.swift");
+        println!("cargo:rerun-if-changed=Media.swift");
         println!("cargo:rerun-if-changed=../scripts/voice");
         println!("cargo:rustc-link-search=native={out}");
         println!("cargo:rustc-link-search=native=/usr/lib/swift");

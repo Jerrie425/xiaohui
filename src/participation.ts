@@ -48,7 +48,7 @@ export function shouldReply(
   now = Date.now(),
 ) {
   if (rule.mode === "all") return true;
-  const text = normalized(source.text.trim());
+  const text = source.kind === "picture" ? "" : normalized(source.text.trim());
   if (addressed(text, rule.alias, true)) return true;
   if (rule.mode === "mention" || /(?:^|[\s,、:!?。])@/u.test(text))
     return false;
@@ -60,8 +60,24 @@ export function shouldReply(
     /[?？]|吗|呢|怎么|哪|多少|请问|谁|有没有|可不可以|能不能|有无|想问|求助/u.test(
       text,
     )
-  )
-    return true;
+  ) {
+    // For an open question in smart mode, give people already answering
+    // priority. Never drop an explicit mention or change "all" semantics.
+    const start = rows.findIndex((r) => r.id === source.id);
+    if (start < 0) return true;
+    return !rows
+      .slice(start + 1)
+      .some(
+        (r) =>
+          r.side === "out" ||
+          (r.side === "in" &&
+            !!r.member &&
+            r.member !== source.member &&
+            /^(?:我来|我有|我知道|我会|发你了|我私你|已经发|解决了|搞定了|我可以|我教你|我帮你|我已经|在这[里儿])|^(?:https?:\/\/)/iu.test(
+              r.text.trim(),
+            )),
+      );
+  }
   // Follow up with the same participant only if no one else joined in.
   if (
     !previous ||
@@ -94,12 +110,13 @@ export function nextCorrection(
   const next = rows[index + 1];
   if (
     next?.side !== "in" ||
+    next.kind === "picture" ||
     !next.text ||
     (!direct && (!source.member || source.member !== next.member))
   )
     return;
   if (
-    /^(?:不对|说错了|打错了|改成|等等[，, ]|等下[，, ]|更正|纠正一下|我说的是|我的意思是|我是说|不是.{1,22}(?:是|改成)|sorry[, ]|actually[, ]|i meant )/iu.test(
+    /^(?:我补充一下|补充一句|还有就是|准确地说|等会我说错|刚才说错|不对|说错了|打错了|改成|等等[，, ]|等下[，, ]|更正|纠正一下|我说的是|我的意思是|我是说|不是.{1,22}(?:是|改成)|sorry[, ]|actually[, ]|i meant )/iu.test(
       next.text.trim(),
     )
   )

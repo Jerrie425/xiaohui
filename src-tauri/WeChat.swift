@@ -89,9 +89,11 @@ struct MessageRow {
     let side:String
     var member:String=""
     var voice=false
+    var picture=false
     func json(pin:String)->[String:String] {
         var result=["id":id,"text":side=="unknown" ? "" : text,"side":side]
         if voice {result["kind"]="voice"}
+        if picture {result["kind"]="picture"}
         if side=="in" && !text.isEmpty {result["proof"]=observation(pin,id,text);result["member"]=member}
         return result
     }
@@ -254,6 +256,8 @@ final class Binding {
     let knownLayout:Bool
     var armed=false, proactive=false, listen=false, speak=false
     var speaker="qingyu"
+    var pictures=false
+    var photoCache=[String:MessageRow]()
     var observedMembers=[String:String]()
     var armID=UUID()
     var reading=false, earlier=false, restoreMini=false, inspectHistory=false
@@ -318,13 +322,13 @@ final class Binding {
         mini(window,true)
         sleepFor(0.35)
         if prev?.bundleIdentifier != bundleID {prev?.activate(options:[])}
-        last=""; lastPreview=""; sides.removeAll();observedMembers.removeAll()
+        last=""; lastPreview=""; sides.removeAll();observedMembers.removeAll();photoCache.removeAll()
         if activity==nil {activity=ProcessInfo.processInfo.beginActivity(options:[.userInitiatedAllowingIdleSystemSleep],reason:"用户开启微信会话自动回复")}
         armID=UUID()
         armed=true
     }
     func stop(){
-        armed=false;proactive=false
+        armed=false;proactive=false;pictures=false;photoCache.removeAll()
         if let a=activity{ProcessInfo.processInfo.endActivity(a);activity=nil}
     }
     deinit{stop()}
@@ -385,6 +389,85 @@ func composerState(_ sendCount:Int,_ hasField:Bool,_ recording:Bool)->Failure? {
     if recording { return .recording }
     return sendCount==1 && hasField ? nil : .changed
 }
+
+// Only take an explicitly identified, fully visible image from this chat.
+// Avatar and ambiguous layouts are intentionally ineligible. The original
+// image is never serialized or sent across the webview bridge.
+func photoBounds(_ frames:[CGRect],bubble:CGRect,history:CGRect)->CGRect? {
+    let valid=frames.filter {
+        $0.width>=58 && $0.height>=58 && $0.width<=min(620,bubble.width*0.8) &&
+        $0.height<=630 && $0.width/$0.height<6 && $0.height/$0.width<6 &&
+        bubble.contains($0) && history.contains($0) && $0.minX>=bubble.minX+40
+    }
+    return valid.count==1 ? valid[0] : nil
+}
+func photoLabel(_ text:String)->String? {
+    switch text {
+    case "图片","[图片]":return "图片"
+    case "表情","动画表情","[表情]","[动画表情]":return "表情"
+    default:return nil
+    }
+}
+func photoMember(_ preview:String,_ name:String,_ label:String)->String? {
+    for token in (label=="图片" ? ["[图片]"] : ["[动画表情]","[表情]"]) {
+        var author=""
+        if messageSide(preview,token,name,&author)=="in" && !author.isEmpty{return author}
+    }
+    return nil
+}
+func photoDescription(_ caption:String,label:String)->String? {
+    let trimmed=caption.trimmingCharacters(in:.whitespacesAndNewlines)
+    guard !trimmed.isEmpty,trimmed.range(of:#"验证码|动态口令|密码|密钥|身份证|银行卡|住址|sk-[a-z0-9_-]{10,}|gh[pousr]_|github_pat_|BEGIN .*PRIVATE KEY|(?:\d[\s-]*){7,}|https?://|[^\s]+@[^\s]+"#,options:[.regularExpression,.caseInsensitive])==nil else{return nil}
+    return "[\(label) · 本机识别，可能有误]\n"+String(trimmed.prefix(450))
+}
+private final class ImageCrop: @unchecked Sendable {
+    var image: CGImage?
+    let done=DispatchSemaphore(value:0)
+}
+func cropPhoto(_ rect:CGRect,_ window:CGRect,_ pid:pid_t,_ title:String)->CGImage? {
+    guard CGPreflightScreenCaptureAccess(),window.contains(rect) else{return nil}
+    let output=ImageCrop()
+    SCShareableContent.getExcludingDesktopWindows(true,onScreenWindowsOnly:true){ content,_ in
+        let matches=content?.windows.filter{$0.owningApplication?.processID==pid && $0.title==title &&
+           abs($0.frame.minX-window.minX)<2 && abs($0.frame.minY-window.minY)<2 &&
+           abs($0.frame.width-window.width)<3 && abs($0.frame.height-window.height)<3} ?? []
+        guard matches.count==1,let w=matches.first else{output.done.signal();return}
+        let filter=SCContentFilter(desktopIndependentWindow:w)
+        let cfg=SCStreamConfiguration()
+        cfg.showsCursor=false
+        cfg.ignoreShadowsSingleWindow=true
+        cfg.sourceRect=rect.offsetBy(dx:-window.minX,dy:-window.minY)
+        cfg.width=Int(rect.width*2);cfg.height=Int(rect.height*2)
+        SCScreenshotManager.captureImage(contentFilter:filter,configuration:cfg){ image,_ in
+            output.image=image
+            output.done.signal()
+        }
+    }
+    guard output.done.wait(timeout:.now()+3) == .success else{return nil}
+    return output.image
+}
+func readPhoto(_ b:Binding,_ bubble:AX,_ id:String,_ label:String,_ preview:String)->MessageRow? {
+    guard b.armed,b.pictures,!b.reading,!minimized(b.window),CGPreflightScreenCaptureAccess(),
+        (try? b.validate()) != nil else{return nil}
+    let f=frame(bubble), w=frame(b.window), area=frame(b.history)
+    guard area.contains(f), f.height>85 else{return nil}
+    var member=""
+    if b.group>0 {
+        guard let author=photoMember(preview,b.name,label) else{return nil}
+        member=author
+    } else if (try? inspect(f,w,b.app.processIdentifier,b.name)) != "in" {return nil}
+    func bounds()->CGRect?{
+        let images=scan(bubble).filter{string($0,"AXRole")=="AXImage"}.map{frame($0)}
+        return photoBounds(images,bubble:f,history:area)
+    }
+    guard let rect=bounds(),let image=cropPhoto(rect,w,b.app.processIdentifier,b.name),
+        frame(b.window)==w,frame(bubble)==f,bounds()==rect, bubbleKey(b,bubble)==id,
+        (try? b.validate()) != nil else{return nil}
+    guard let text=photoDescription(Material.describe(image),label:label) else{return nil}
+    return MessageRow(id:id,text:text,side:"in",member:member,picture:true)
+}
+
+
 struct Conversation {
     var binding:Binding, latest:String
     var field:AX,send:AX,window:AX
@@ -438,7 +521,21 @@ struct Conversation {
             let f=frame(bubble), text=string(bubble,"AXTitle"), id=key(bubble)
             let clip=voiceClip(text)
             var side="unknown"
-            let nonText=["图片","视频","语音","动画表情","文件","表情"].contains(text) && f.height>85
+            if let label=photoLabel(text),f.height>85 {
+                // No media backlog. Require a previous visible tail from this
+                // same arming, and a genuinely new last row at the bottom.
+                if b.armed && b.pictures && !b.reading {
+                    if let item=b.photoCache[id]{buffer.append(item);continue}
+                    let fresh=id==end && !b.last.isEmpty && id != b.last && bottom<=2 &&
+                        visible.dropLast().contains{key($0)==b.last}
+                    if fresh,let item=readPhoto(b,bubble,id,label,preview) {
+                        b.photoCache[id]=item
+                        buffer.append(item);continue
+                    }
+                }
+                buffer.append(MessageRow(id:id,text:"",side:"unknown"));continue
+            }
+            let nonText=["视频","语音","文件","[视频]","[文件]"].contains(text) && f.height>85
             if !nonText && !text.isEmpty && f.height>=41 && !(b.reading && clip?.text.isEmpty==true) {
                 if b.group>0 {
                     side=rowSide(preview:!b.earlier && id==end ? preview:nil,text:text,height:f.height,width:f.width,knownLayout:b.knownLayout,name:b.name)
@@ -488,6 +585,10 @@ struct Conversation {
         }
         try b.validate()
         guard Set(buffer.map{$0.id}).count==buffer.count else{throw Failure.side}
+        if !b.photoCache.isEmpty {
+            let present=Set(buffer.map{$0.id})
+            b.photoCache=b.photoCache.filter{present.contains($0.key)}
+        }
         rows=buffer; latest=end
         b.last=end; b.lastBottom=bottom; b.lastPreview=revision
     }
@@ -672,6 +773,7 @@ func previewSentence(_ source:String?, sample:(String,String))throws->(String,St
 func run(_ args:[String:String])throws->[String:Any]{
     let op=args["op"] ?? ""
     if op=="stop" || op=="release"{interruptVoice(args["pin"] ?? "")}
+    if op=="materialPick" { return try Material.choose() }
     if op=="speak" {return try synthesizeReply(args)}
     if op.hasPrefix("studio") {
         if ["studioStart","studioInstall","studioDelete"].contains(op) {
@@ -692,7 +794,7 @@ func run(_ args:[String:String])throws->[String:Any]{
         let example=try previewSentence(args["text"],sample:examples.randomElement() ?? examples[0])
         let context = args["context"] ?? example.1
         guard context.unicodeScalars.count<=160,!context.contains("<|"),!context.contains("|||") else{throw Failure.input}
-        let demo=try naturalSpeech(example.0,args["voice"] ?? "qingyu",context,comparison:args["comparison"]=="yes")
+        let demo=try naturalSpeech(example.0,args["voice"] ?? "qingyu",context,comparison:args["comparison"]=="yes",options:args["speechOptions"])
         guard let current=channels(systemAudio,kAudioHardwarePropertyDefaultOutputDevice).first,
               current==out,deviceUID(current) != voiceUID else{throw Failure.input}
         // Keep the preview away from the virtual microphone if the output
@@ -750,7 +852,9 @@ func run(_ args:[String:String])throws->[String:Any]{
     if op=="arm" {
         let speaker=args["voice"] ?? "qingyu"
         if args["speak"]=="yes" { try checkSpeaker(speaker) }
+        if args["pictures"]=="yes" && !CGPreflightScreenCaptureAccess(){_ = CGRequestScreenCaptureAccess();throw Failure.screen}
         try b.arm(); resetVoice(b.pin)
+        b.pictures=args["pictures"]=="yes"
         b.listen=args["listen"]=="yes"
         b.speak=args["speak"]=="yes"
         b.speaker=speaker
@@ -1197,7 +1301,7 @@ private let speechEngine=VoicePipe()
 func unloadSpeechWhenIdle() {
     if renderLock.try(){defer{renderLock.unlock()};speechEngine.stop()}
 }
-func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false)throws->NSSound{
+func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false,options:String?=nil)throws->NSSound{
     guard !text.isEmpty,text.count<=90 else{throw Failure.input}
     try VoiceStudio.shared.reserveRender()
     defer { VoiceStudio.shared.endRender() }
@@ -1205,7 +1309,13 @@ func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String=
     renderLock.lock();defer{renderLock.unlock()}
     guard pin.isEmpty || permittedVoice(pin) else{throw Failure.changed}
     guard let script=Bundle.main.url(forResource:"render",withExtension:"py",subdirectory:"Voice") else{throw Failure.input}
-    let job=try JSONSerialization.data(withJSONObject:["voice":speaker,"text":text,"context":String(context.suffix(160)),"comparison":comparison] as [String:Any])
+    var request:[String:Any]=["voice":speaker,"text":text,"context":String(context.suffix(160)),"comparison":comparison]
+    if let raw=options {
+        guard raw.utf8.count<=2800, let opts=try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? [String:Any] else { throw Failure.input }
+        request["speechOptions"]=opts
+    }
+    let job=try JSONSerialization.data(withJSONObject:request)
+    guard job.count < 8192 else { throw Failure.input }
     let frame=try speechEngine.frame(job,python:engineRoot.appendingPathComponent("python/bin/python3"),
         script:script,root:engineRoot,environment:VoiceStudio.shared.environment,
         permitted:{pin.isEmpty || permittedVoice(pin)})
@@ -1228,7 +1338,7 @@ func synthesizeReply(_ args:[String:String])throws->[String:Any]{
         }
         armID=b.armID
     }
-    let sound=virtualInput()==nil ? nil : try? naturalSpeech(text,args["voice"] ?? "qingyu",args["toneContext"] ?? body,pin)
+    let sound=virtualInput()==nil ? nil : try? naturalSpeech(text,args["voice"] ?? "qingyu",args["toneContext"] ?? body,pin,options:args["speechOptions"])
     nativeLock.lock();defer{nativeLock.unlock()}
     let b=try selectedChat(pin)
     guard b.armed,permittedVoice(pin) else{throw Failure.denied}

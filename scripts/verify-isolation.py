@@ -57,6 +57,7 @@ def verify():
             result.check_returncode()
 
         modules = [
+            "backend/test_thread.py",
             "backend/test_spoken.py",
             "backend/test_api.py",
             "backend/test_providers.py",

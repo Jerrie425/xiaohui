@@ -263,7 +263,10 @@ def create(request):
         if tune:
             from mlx_audio.tts.utils import load_model
             import adapt
+            import render
 
+            if cadence := render.learn_cadence(clips):
+                data["cadence"] = cadence
             progress("encoding", 0, len(clips))
             weights = stage / "adapter.safetensors"
             model = load_model(str(ENGINE / "qingyu"))
