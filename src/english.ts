@@ -1,5 +1,41 @@
 // Interface copy only. Conversation content and prompt data never go through this table.
 export const english: Readonly<Record<string, string>> = {
+  盲听对比: "Blind comparison",
+  "同一句，两种读法": "One line, two readings",
+  有起伏: "Expressive",
+  情绪起伏: "Expression",
+  留白: "More space",
+  播放: "Play",
+  "字/秒": "characters/s",
+  参考语速: "Target pace",
+  比较项目: "Compare",
+  生成两段: "Create pair",
+  重新生成两段: "New pair",
+  正在生成两段: "Creating pair",
+  选出更自然的一段: "Choose the more natural take",
+  "更喜欢 A": "Prefer A",
+  "更喜欢 B": "Prefer B",
+  差不多: "No preference",
+  本次不改变偏好: "Preferences unchanged",
+  "已记住这次选择，点同一项可撤销。": "Choice saved. Select again to undo.",
+  "哪一段更像你想要的说话方式？":
+    "Which sounds closer to the way you want to speak?",
+  "使用上方台词，先听完 A 和 B，再选更自然的一段。随机排序，只在本机试听。":
+    "Use the line above. Listen to both takes in random order, then pick the one you like. Playback stays on this Mac.",
+  "当前有手动设置。在「说话方式与读音」中把这项设为「随内容」后，偏好才会生效。":
+    "A manual setting takes priority. Choose Automatic for this control in delivery settings to use your preference.",
+  "两段可重复试听，五分钟后自动清除。":
+    "Replay either clip for five minutes. Both are then cleared.",
+  "请等待本次盲听完成。": "Wait for this comparison to finish.",
+  "请填入 4 至 48 字的盲听台词。":
+    "Use 4–48 characters with no private credentials.",
+  "请检查扬声器或耳机，再重新试听。":
+    "Check your headphones or speakers and try again.",
+  "比较停顿时，请在两小句中间加个逗号。":
+    "Use two phrases separated by a comma to compare pauses.",
+  "盲听已过期，请重新生成。": "These samples have expired. Create a new pair.",
+  "没有生成两段清晰且有差异的语音，试试换句带停顿的台词。":
+    "Could not make two distinct, clear takes. Try another line with a pause.",
   主动话题: "Conversation starters",
   按近况和兴趣选择: "Plans and interests",
   只关心近期计划: "Check in on plans",

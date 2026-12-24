@@ -1,5 +1,6 @@
 import { tr, statusText } from "./locale";
 import QuickVoice from "./QuickVoice";
+import { BlindListening } from "./BlindListening";
 import {
   useMeter,
   Envelope,
@@ -622,6 +623,14 @@ export default function VoiceStudio() {
                   {voice.mode === "tune" ? tr("微调后") : tr("合成试听")}
                 </button>
               </div>
+              <BlindListening
+                key={"blind" + view}
+                voice={view}
+                text={sample}
+                context={scene}
+                disabled={!ready || !voice.usable}
+                lock={(active) => play(active ? "blind" : "")}
+              />
               <SpeechEditor key={view} voice={view} locked={locked} />
               <VoiceReview key={"review" + view} voice={view} />
               {voice.metrics && (

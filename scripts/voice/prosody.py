@@ -75,6 +75,9 @@ def options(raw):
         }
         if values:
             opts["learning"] = values
+            rate = learned.get("rate10")
+            if "tempo" in values and type(rate) is int and 23 <= rate <= 70:
+                opts["rate10"] = rate
     return opts
 
 
@@ -130,6 +133,8 @@ def plan(line, context, mood, settings):
             # slightly. Explicit controls retain their original strength.
             if abs(vote) == 2:
                 opts["prefer_" + field] = True
+            if field == "pace":
+                opts["adaptive_pace"] = True
     if feeling in GENTLE:
         if opts.get("persona") in {"lively", "wry"}:
             opts.pop("persona")
@@ -193,9 +198,42 @@ def cost(line, mood, stats, opts):
     return min(0.38, value)
 
 
+def candidate_order(line, mood, custom, opts):
+    """Choose the first delivery strategy by phrase type, not by its content."""
+    if opts.get("quality") == "fast":
+        return (0, 1, 2)
+    if opts.get("quality") == "best":
+        return (0, 1, 2, 3)
+    feeling = opts.get("delivery", mood)
+    directed = any(k in opts for k in ("persona", "tone", "pause", "feeling"))
+    # Precision and emphatic endings benefit from stronger conditioning.
+    # For laughter, preserve the opening punctuation on a personal voice.
+    if feeling == "laugh":
+        if opts.get("paired") and not custom:
+            return (1, 2, 0, 3)
+        return (2, 3, 0, 1) if custom or directed else (1, 0, 2, 3)
+    if feeling in {"serious", "cute"} or len(line) >= 28:
+        return (3, 0, 2, 1) if custom or directed else (2, 3, 0, 1)
+    # Preserve short particles before a clause break. Connected readings
+    # often drop the particle and then need another full pass.
+    if re.search(r"[啊呀吧嘛啦呢呐][，,。](?=.{3,})", line):
+        return (2, 1, 0, 3)
+    if (
+        not directed
+        and not custom
+        and (
+            feeling in {"ask", "happy", "surprise"}
+            or feeling == "plain"
+            and re.match("先把|记得|请先|帮我把|别忘了", line)
+        )
+    ):
+        return (1, 0, 2, 3)
+    return (0, 1, 2, 3)
+
+
 def ready(line, stats, total, words, opts):
     """Accept one excellent take only after speech, cadence and ASR checks."""
-    if words != 0 or total > 0.17 or not stats.get("hz") or stats.get("span", 0) < 1.4:
+    if words != 0 or total > 0.235 or not stats.get("hz") or stats.get("span", 0) < 1.4:
         return False
     if (
         len(line) < 5

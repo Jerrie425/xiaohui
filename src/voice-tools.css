@@ -506,3 +506,149 @@ button.quick-action:hover,
     padding: 4px 9px;
   }
 }
+
+/* Keep each comparison compact and visually neutral until the vote. */
+.blind-panel {
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.studio .blind-panel summary,
+.blind-top,
+.blind-tabs,
+.blind-play,
+.blind-votes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio .blind-panel summary {
+  font-size: 14px;
+  list-style: none;
+  padding: 14px 0;
+  font-weight: 560;
+}
+.blind-panel summary::-webkit-details-marker {
+  display: none;
+}
+.blind-panel summary span {
+  margin-left: auto;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.blind-panel summary svg {
+  height: 17px;
+  width: 17px;
+  flex-shrink: 0;
+}
+.blind-panel[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.blind-inner {
+  display: grid;
+  gap: 12px;
+  padding: 0 1px 16px;
+}
+.studio .blind-inner p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.blind-top,
+.blind-votes {
+  flex-wrap: wrap;
+}
+.blind-top {
+  justify-content: space-between;
+}
+.blind-panel .blind-tabs {
+  border-radius: 11px;
+  gap: 2px;
+  padding: 3px;
+  background: var(--shade);
+}
+.blind-tabs button,
+.blind-votes button,
+.blind-panel .blind-make {
+  min-height: 31px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  background: none;
+  font-weight: 510;
+}
+.blind-tabs button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 1px 3px #0001;
+}
+.blind-panel .blind-make,
+.blind-votes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--mint);
+}
+.blind-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+  gap: 10px;
+}
+.studio .blind-play {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 60px;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 12px 15px;
+  gap: 10px;
+}
+.studio .blind-play:not(:disabled):hover,
+.blind-votes button:hover:not(:disabled) {
+  background: var(--shade);
+}
+.studio .blind-play svg {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.studio .blind-play .voice-envelope {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 34px;
+}
+.studio .blind-play span,
+.studio .blind-play small {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.blind-votes button {
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  flex: 1;
+}
+.blind-votes button[aria-pressed="true"] {
+  border-color: transparent;
+}
+.studio .blind-panel .studio-error {
+  color: var(--danger, #b33b32);
+}
+@media (max-width: 480px) {
+  .blind-panel .blind-tabs {
+    width: 100%;
+  }
+  .blind-tabs button {
+    flex: 1;
+    padding: 6px;
+  }
+  .blind-panel .blind-make {
+    width: 100%;
+  }
+}

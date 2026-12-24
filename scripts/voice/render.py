@@ -282,6 +282,7 @@ def prepare(text, context=""):
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from profiles import ENGINE, read_profile
 import prosody
+import rhythm
 
 DONATION = Path(__file__).with_name("qingyu.wav")
 DONATION_HASH = "029fac0dbefa89b0282d7252ec4f60abd15dceac530e523b872aa5f615f7f9c0"
@@ -612,7 +613,7 @@ def finish_audio(x, rate, line, mood):
         raise ValueError("silent")
     voiced = np.flatnonzero(np.abs(x) > peak * 0.008)
     x = x[max(0, voiced[0] - int(rate * 0.095)) : voiced[-1] + int(rate * 0.17)]
-    # Only reduce very quiet gaps. Never stretch phonemes or shift pitch.
+    # Only reduce very quiet gaps during cleanup, before optional pacing.
     frame = rate // 100
     frames = x[: len(x) // frame * frame].reshape(-1, frame)
     levels = np.max(np.abs(frames), axis=1)
@@ -727,7 +728,7 @@ def take_seed(line, mood, attempt):
 
 def low_background_voice(x, rate):
     """Detect a sustained lower register underneath a pause, not an individual
-    pitch-estimation error. Never gate or time-stretch the speaker's breath."""
+    pitch-estimation error. Run before optional pacing."""
     import numpy as np
 
     hop = rate // 100
@@ -918,7 +919,60 @@ def balance(x, rate, db, mood="plain"):
     return y
 
 
-def select_take(model, line, mood, deadline, reference=None, options=None):
+def same_particle(line, heard):
+    target, got = match_text(line), match_text(heard)
+    if len(target) != len(got) or len(target) < 7:
+        return False
+    changed = [i for i, (a, b) in enumerate(zip(target, got)) if a != b]
+    if len(changed) != 1:
+        return False
+    i = changed[0]
+    return (
+        i > 0
+        and {target[i], got[i]} == {"的", "得"}
+        and target[i + 1 :].startswith(
+            ("很", "挺", "太", "也太", "真", "好快", "不错", "有点")
+        )
+    )
+
+
+def spoken_variant(line, heard):
+    """One common spoken particle spelling, never a general insertion rule."""
+    if same_particle(line, heard):
+        return True
+    target, got = match_text(line), match_text(heard)
+    if (
+        len(target) < 6
+        or len(got) != len(target) + 1
+        or re.search(r"[a-z0-9]", target)
+        or any(
+            k in line
+            for k in (
+                "先生",
+                "小姐",
+                "女士",
+                "姓名",
+                "叫做",
+                "名字",
+                "编号",
+                "地址",
+                "@",
+            )
+        )
+    ):
+        return False
+    # Only allow an ASR-added 儿 on a small set of conversational phrases.
+    # Missing characters, including 儿 itself, are never waived.
+    return any(
+        target[: m.end()] + "儿" + target[m.end() :] == got
+        for m in re.finditer(
+            r"(?:这|那|有点|没|小|件|啥|点)事|(?:慢|快|轻|晚|早|有|一|差|近|远)点|(?:一|等|待)会|哪边",
+            target,
+        )
+    )
+
+
+def select_take(model, line, mood, deadline, reference=None, options=None, proof=None):
     import mlx.core as mx
 
     best = None
@@ -926,18 +980,23 @@ def select_take(model, line, mood, deadline, reference=None, options=None):
     options = options or {}
     selection = options.get("quality", "balanced")
     cadence = cadence_for(reference)
-    for attempt in range(3 if selection == "fast" else 4):
+    order = prosody.candidate_order(line, mood, reference is not None, options)
+    if options.get("second_variant"):
+        order = tuple(i for i in order if i != 1)
+    order = list(order)
+    variants = {}
+    for index, attempt in enumerate(order):
         # After three takes, only use the recovery budget for a genuinely
         # poor result or when the user explicitly requested a full comparison.
-        if attempt == 3 and selection == "balanced" and (not best or best[0] < 0.55):
+        if index == 3 and selection == "balanced" and (not best or best[0] < 0.55):
             break
         now = time.monotonic()
-        if attempt and now + max(3.0, longest * 1.25) > deadline:
+        if index and now + max(3.0, longest * 1.25) > deadline:
             break
         # If all standard takes failed, allow a fresh last recovery on a
         # future queued retry instead of locking a rare line into a bad seed.
         seed = take_seed(line, mood, attempt)
-        if attempt == 2 and best is None:
+        if index == 2 and best is None:
             seed = int.from_bytes(os.urandom(4), "little")
         mx.random.seed(seed)
         try:
@@ -954,9 +1013,55 @@ def select_take(model, line, mood, deadline, reference=None, options=None):
         except ValueError:
             longest = max(longest, time.monotonic() - now)
             continue
+        units = rhythm.units(line)
+        # If the first reading runs words together, try a more strongly
+        # conditioned reading before testing another conversational cue.
+        if (
+            index == 0
+            and selection == "balanced"
+            and units >= 7
+            and stats.get("seconds")
+            and units / stats["seconds"] > 7.5
+            and not options.get("paired")
+        ):
+            alternate = 2 if reference is not None else 3
+            if alternate in order[1:]:
+                order.remove(alternate)
+                order.insert(1, alternate)
         if cost < 1.15:
             x = balance(x, rate, db, mood)
-            words = transcript_cost(line, recognize(x, rate))
+            heard = recognize(x, rate)
+            words = transcript_cost(line, heard)
+            # A clean but rushed reading can be made slightly less hurried
+            # without spending a whole new inference. Verify it again before
+            # considering it, and reject any regression in signal quality.
+            if (
+                words == 0
+                and selection == "balanced"
+                and units >= 7
+                and stats.get("seconds")
+                and 6.25 < units / stats["seconds"] < 8.2
+                and stats.get("hz")
+                and cost > 0.15
+            ):
+                slower = timed_take(
+                    line, x, rate, 0, {"pace": "easy", "prefer_pace": True}, deadline
+                )
+                if slower is not x:
+                    adjusted = measure(slower, rate)
+                    score = (
+                        studio_cost(line, mood, adjusted, db, burst)
+                        if reference is None
+                        else quality(line, adjusted, mood, custom=True) + burst
+                    )
+                    if score < cost:
+                        x, stats, cost = slower, adjusted, score
+            # Two independent readings can give the same Chinese particle
+            # spelling. Keep the nonzero proof cost. Only stop after two
+            # independently recognized takes agree and the audio passes.
+            if words and words < 0.41 and spoken_variant(line, heard):
+                key = match_text(heard)
+                variants[key] = variants.get(key, 0) + 1
             total = (
                 cost
                 + words
@@ -966,8 +1071,15 @@ def select_take(model, line, mood, deadline, reference=None, options=None):
                 + pacing_cost(line, mood, stats, options)
                 + cadence_cost(line, mood, stats, cadence, options)
             )
+            if (
+                proof is not None
+                and "pool" in proof
+                and total < 1.05
+                and (words == 0 or same_particle(line, heard))
+            ):
+                proof["pool"].append((total, x, rate, words))
             if cost + words < 1.15 and (best is None or total < best[0]):
-                best = (total, x, rate)
+                best = (total, x, rate, words, match_text(heard))
                 if selection == "balanced" and prosody.ready(
                     line, stats, total, words, options
                 ):
@@ -975,15 +1087,37 @@ def select_take(model, line, mood, deadline, reference=None, options=None):
         longest = max(longest, time.monotonic() - now)
         if best is not None and selection == "fast" and best[0] < 0.32:
             break
-        if (
-            best is not None
-            and selection == "balanced"
-            and (attempt >= 1 and best[0] < 0.32)
-        ):
-            break
+        if best is not None and selection == "balanced" and index >= 1:
+            if best[0] < 0.32 or (best[3] == 0 and best[0] < 0.38):
+                break
+            # Two attempts are enough when the remaining cost is modest
+            # and a short take has faithful words and a healthy signal.
+            if (
+                best[3] == 0
+                and best[0] < 0.50
+                and 5 <= len(line) <= 22
+                and not options.get("paired")
+                and not options.get("tone")
+                and not options.get("pause")
+            ):
+                detail = measure(best[1], best[2])
+                if (
+                    detail.get("hz")
+                    and 1.9 <= detail["span"] <= 12
+                    and detail["gap"] < 0.55
+                    and detail["silence"] < 0.25
+                    and detail["end"] <= 1.55
+                    and rhythm.units(line) / detail["seconds"] < 6.8
+                ):
+                    break
+            acoustic = best[0] - best[3] - min(0.45, 3.0 * best[3])
+            if variants.get(best[4], 0) >= 2 and acoustic < 0.52:
+                break
     if best is None:
         raise ValueError("no usable take")
-    return best[1:]
+    if proof is not None:
+        proof["words"] = best[3]
+    return best[1:3]
 
 
 def speaker_files(request):
@@ -1004,6 +1138,135 @@ def render(model, request, path, deadline=None):
     write_take(model, request, path, deadline, reference)
 
 
+def timed_take(line, x, rate, words, opts, deadline, cadence=None):
+    """Keep the approved original if an adjustment harms speech or pitch."""
+    ratio = rhythm.factor(line, len(x) / rate, opts, cadence)
+    if ratio == 1 or time.monotonic() + 0.6 > deadline:
+        return x
+    try:
+        source = measure(x, rate)
+        for scale in (1.0, 0.6):
+            if time.monotonic() + 0.4 > deadline:
+                break
+            y = rhythm.overlap(x, rate, 1 + scale * (ratio - 1))
+            if y is x:
+                return x
+            stats = measure(y, rate)
+            if source["hz"] and (
+                not stats["hz"] or abs(12 * math.log2(source["hz"] / stats["hz"])) > 1.1
+            ):
+                continue
+            heard = recognize(y, rate)
+            if transcript_cost(line, heard) <= words:
+                return y
+    except ValueError:
+        pass
+    return x
+
+
+def prepare_take(model, line, mood, options, deadline, reference, pool=None):
+    # Keep the underlying generated performance stable when only speed changes.
+    # A fresh stochastic instruction can shorten a "slower" take.
+    natural = {
+        k: v
+        for k, v in options.items()
+        if k not in ("pace", "prefer_pace", "adaptive_pace", "rate10")
+    }
+    proof = {} if pool is None else {"pool": pool}
+    x, rate = select_take(model, line, mood, deadline, reference, natural, proof)
+    return x, rate, proof["words"]
+
+
+def pair_candidates(model, line, mood, options, deadline, reference, axis):
+    """Return two local takes in measured order, never an outgoing message."""
+    if not 4 <= len(line) <= 48 or axis not in ("tempo", "color", "pauses"):
+        raise ValueError("invalid comparison")
+    opts = dict(options, quality="balanced", paired=True)
+    if axis == "tempo":
+        x, rate, proof = prepare_take(model, line, mood, opts, deadline, reference)
+        if proof > 0.20:
+            raise ValueError("unclear comparison")
+        slower, faster = (
+            timed_take(line, x, rate, proof, dict(opts, pace=p), deadline)
+            for p in ("easy", "brisk")
+        )
+        if len(slower) <= len(faster) * 1.045:
+            raise ValueError("indistinct pacing")
+        return [(slower, rate), (faster, rate)]
+    if axis == "color":
+        if opts.get("delivery") in prosody.GENTLE:
+            raise ValueError("avoid expressive delivery")
+        key, variants = "tone", ("restrained", "expressive")
+    else:
+        key, variants = "pause", ("connected", "breath")
+    # A neutral reference-only take may win both rounds. Keep faithful
+    # alternatives already evaluated by the selector and pick two genuinely
+    # different performances. Don't generate an identical neutral cue twice.
+    pool = []
+    seen = set()
+    takes = []
+    for index, variant in enumerate(variants):
+        if time.monotonic() + 2.5 > deadline:
+            break
+        task = dict(opts, **{key: variant})
+        task.pop("prefer_" + key, None)
+        if index:
+            task["second_variant"] = True
+        try:
+            prepare_take(model, line, mood, task, deadline, reference, pool)
+        except ValueError:
+            continue
+        for cost, x, rate, proof in pool:
+            fingerprint = hashlib.blake2s(memoryview(x), digest_size=16).digest()
+            if fingerprint in seen:
+                continue
+            seen.add(fingerprint)
+            x = timed_take(line, x, rate, proof, task, deadline, cadence_for(reference))
+            stats = measure(x, rate)
+            if axis == "color" and not stats["hz"]:
+                continue
+            intensity = (
+                stats["span"] + stats["swing"] * 0.22
+                if axis == "color"
+                else stats["seconds"] * stats["silence"]
+            )
+            takes.append((intensity, cost, x, rate))
+        pool.clear()
+        if index == 0 and not options.get("pace"):
+            candidate = distinct_pair(takes, axis, strict=True)
+            if candidate:
+                return candidate
+    candidate = distinct_pair(takes, axis)
+    if not candidate:
+        raise ValueError("indistinct takes")
+    return candidate
+
+
+def distinct_pair(takes, axis, strict=False):
+    # Rank by both acoustic quality and separation on the selected axis.
+    minimum = (
+        (1.7 if strict else 0.65) if axis == "color" else (0.14 if strict else 0.065)
+    )
+    best = None
+    for low in takes:
+        for high in takes:
+            gap = high[0] - low[0]
+            if gap < minimum:
+                continue
+            if strict and max(low[1], high[1]) > 0.38:
+                continue
+            score = low[1] + high[1] - 0.12 * min(2.5, gap / minimum)
+            if best is None or score < best[0]:
+                best = (score, [(low[2], low[3]), (high[2], high[3])])
+    return best[1] if best else None
+
+
+def write_wav(path, x, rate):
+    with wave.open(str(path) if isinstance(path, Path) else path, "wb") as w:
+        w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+
+
 def write_take(model, request, path, deadline, reference):
     line, mood = prepare(request["text"], request.get("context", "")[:160])
     options = speech_options(request.get("speechOptions"))
@@ -1011,17 +1274,21 @@ def write_take(model, request, path, deadline, reference):
         line, request.get("context", "")[:160], mood, options
     )
     line = pronounce(line, options)
-    x, rate = select_take(
-        model,
-        line,
-        mood,
-        deadline if deadline is not None else time.monotonic() + 44,
-        reference,
-        options,
-    )
-    with wave.open(str(path) if isinstance(path, Path) else path, "wb") as w:
-        w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-        w.writeframes((x * 32767).astype("<i2").tobytes())
+    end = deadline if deadline is not None else time.monotonic() + 44
+    if "trial" in request:
+        if isinstance(path, Path) or not hasattr(path, "write"):
+            raise ValueError("comparisons must remain in memory")
+        takes = pair_candidates(
+            model, line, mood, options, end, reference, request["trial"]
+        )
+        # A single length-delimited reply containing exactly two canonical WAVs.
+        for x, rate in takes:
+            write_wav(path, x, rate)
+        return
+    x, rate, words = prepare_take(model, line, mood, options, end, reference)
+    if options.get("pace"):
+        x = timed_take(line, x, rate, words, options, end, cadence_for(reference))
+    write_wav(path, x, rate)
 
 
 class VoiceEngine:

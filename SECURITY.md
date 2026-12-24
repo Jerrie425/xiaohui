@@ -19,7 +19,7 @@
 | 消息、好友、模型配置、用量和导入记忆 | 默认保存在 `~/Library/Application Support/XiaohuiOpen/assistant.db`。SQLite 文件本身未加密。应用内网页存储另有会话设置、口吻样例、记忆引用和发送状态。请保护好本机账户和备份。 |
 | 录音和权重 | `~/Library/Application Support/XiaohuiOpen/voice/1/voices/` 下每个音色有独立目录。参考音、授权标记、元数据和微调权重没有单独加密。临时片段仅用于本机处理。删除音色不会删除你选择的原文件或系统备份。 |
 | 快捷语音 | 标题和群人数在本机核对。台词由本机语音引擎处理，试听音频仅在内存中短暂保留，最长 90 秒。点击发送会向对应的微信会话提交语音。 |
-| 语音评价 | 每个音色最多存 64 次选择和粗略语境，偏好记录不含台词、录音或会话标识。最近台词最多 60 条，退出时清除。可在「声音偏好」清空。聊天数据库和微信历史另行管理。 |
+| 语音评价 | 每个音色最多存 64 次选择、粗略语境和可用的语速估计，偏好记录不含台词、录音或会话标识。盲听的两段音频仅在内存中保留最长 5 分钟，不能作为快捷发送的试听凭证。最近台词最多 60 条，退出时清除。可在「声音偏好」清空。聊天数据库和微信历史另行管理。 |
 | 手动添加的资料 | 文件在 Mac 上读取，内容预览可编辑。核对后授权的提取文字和画面标签会随本次请求发给当前模型，回复可能引用其中的片段。PDF、视频和长录音只提取一部分。 |
 | 图片与表情 | 微信自动识别为实验功能，默认关闭。需要屏幕录制权限。仅在本机分析可见区域，识别结果可能发给所选模型并写入本地聊天历史。确认来源或边界失败会跳过，误识别仍有可能。 |
 | 模型请求 | 消息文本、选择的资料、口吻示例、纠正样例、记忆、微信语音转写和检索片段可能发送到所选服务商。具体以启用的功能为准。自动发送支持[应用列出的官方接口](docs/PROVIDERS.md)，手动模式也可使用你填写的自定义地址。 |
@@ -35,7 +35,7 @@
 
 Xiaohui drives WeChat’s desktop interface on a signed-in Mac. Auto-replies and optional proactive messages can be sent directly. Obtain permission from participants and speakers first. Disclose use of generated replies and synthetic voices. Verify the selected chat, model, memory scope and output mode. Pause all sessions if delivery is uncertain. Inspect WeChat before sending anything again.
 
-Quick voice synthesizes the line on your Mac. A preview can be reused once within 90 seconds. Only a send action submits a voice message to the selected WeChat conversation. Voice preferences keep up to 64 local ratings per voice without message text, audio or conversation IDs. The session review keeps up to 60 recent lines in memory. Clear ratings per voice or quit to discard the review text. Chat history is managed separately.
+Quick voice synthesizes the line on your Mac. A preview can be reused once within 90 seconds. Only a send action submits a voice message to the selected WeChat conversation. Voice preferences keep up to 64 local ratings per voice, including approximate pace where available, without message text, audio or conversation IDs. Blind comparison clips stay in memory for up to five minutes and cannot be used as send tickets. The session review keeps up to 60 recent lines in memory. Clear ratings per voice or quit to discard the review text. Chat history is managed separately.
 
 Manual attachments are processed on your Mac. Only the reviewed extract is provided for a single model request. The resulting reply can quote it. Experimental automatic image recognition in WeChat is off by default and needs Screen Recording permission. When enabled, extracted text or visual labels from a visible image can be shared with your model and saved in history. Treat recognized content as untrusted. Check names, dates and numbers before sending.
 

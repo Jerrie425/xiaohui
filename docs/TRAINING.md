@@ -61,6 +61,17 @@
 - 试听后或在 **声音偏好** 里评价一条语音。比如连续给问句选「慢一点」，之后的问句会更偏向舒缓。每个音色有独立偏好，相似语境和近期评价权重更高。手动指定的语速、停顿和情绪表现优先。再次点击可撤销，换选项可修改。
 - 评价在这台 Mac 上更新偏好，不会改写微调权重。每个音色最多保留 64 条评价。最近 60 条台词仅保存在本次运行的内存中。删除音色或清空本音色评价会移除这部分记录。只听「仅参考音」时不会记录评价。
 
+### 盲听和语速校准
+
+1. 选中音色，在「试听内容」填一句 4–48 字的日常对话。比如「窗外雨停了，要不要出去走走？」。比较停顿时最好用两个短句，中间加上逗号。
+2. 展开 **盲听对比**，选语速、情绪起伏或停顿，生成两段。A 和 B 的顺序随机。可在五分钟内重复播放，听完两段才可以选择。没有可用差异时会提示换一句。安慰或严肃语境可能限制情绪起伏的比较。
+3. 选更像自己的那段。选「差不多」会移除本组投票。再点已选项也能撤销。偏好只影响当前音色本次比较的维度。手动设置优先，需要启用学习结果时把相应控制设为「随内容」。
+4. 建议分别用一句问话、一句日常陈述和一句长一点的解释来听。每次更新给近期和相似场景的反馈较高权重。音色相同、场景不同，参考语速也可能不同。
+
+**速度怎么变**　比较语速时，两段来自同一次表演。系统以相似的波形片段交叠调整时长，检查音高和转写。校准使用每秒汉字数的粗略估计，太短或包含数字、拉丁字母的台词跳过这个估计。其他情况下仍会参考快慢方向。新结果若出现明显变调或转写变差，会尝试更小的改动，必要时保留原始语音。不同句子不追求同一时长。
+
+**为什么有的句子比较慢**　「平衡」会根据句子长度、情绪和分句位置选择先试的读法。语音和内容检查都通过时可以提前结束。不确定的读字或异常噪声仍可能需要多次生成。「多挑一遍」保留更完整的比较。盲听的两段音频只在本机内存中使用，不会成为发送凭证。
+
 ## English guide
 
 **Writing style.** Use [the style prompt](prompts/style.md) with your own AI and a few anonymized examples that cover different situations. The templates and app labels are in Chinese. Ask for a version 1 JSON card like the example above. In **微信自动回复 → 我的聊天方式**, preview each field before applying. This replaces the selected chat’s guide and short phrases, merges example pairs by incoming text and retains up to 30 pairs. Use 熟人 mode for examples. Matching examples can go to the chat provider. No LLM weights are updated.
@@ -75,10 +86,16 @@
 
 Use **Voice preferences** to review previews and confirmed sends. Ratings on similar lines and recent ratings have more influence. Click again to undo or choose another option to change a rating. Each voice keeps up to 64 ratings locally. The last 60 lines across voices live only in memory during the session. Ratings update preferences without retraining the LoRA adapter. Reference-only comparisons do not count.
 
+**Blind comparison.** Enter 4–48 characters, select speed, expression or pauses, and create a pair. Use a comma between two phrases for a pause comparison. Both samples are available for five minutes, in random order, in memory only. Play both, choose a favorite or mark a tie. Selecting the same option again removes that vote. If the two readings are too similar or unclear, use a different sentence. A sensitive context may limit comparisons of expressiveness.
+
+**Pacing.** Speed trials use one performance at two tempos. Waveform-similarity overlap-add adjusts the duration within a narrow range. The renderer checks the pitch and transcript before using the result. If they drift, it tries a smaller change or keeps the original. For suitable Mandarin lines, the app also estimates a pace in characters per second. Short lines, numbers and Latin characters do not contribute a measured rate. Ratings are scoped to one voice. Recent ratings and similar situations carry more weight. Manual settings override the learned preference.
+
+**Latency.** Balanced mode selects the order of candidates from the delivery style, phrase length and punctuation. It can stop after one strong candidate or compare more readings if pronunciation or acoustic checks are inconclusive. A comparison pair cannot be submitted as a WeChat message.
+
 ## Implementation notes
 
 - [Import](../scripts/voice/studio.py) uses the system audio converter to decode mono 24 kHz PCM. It trims quiet edges, filters near-silence and excessive clipping, and deduplicates identical processed clips. [Qwen3 ASR](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-4bit) runs on the Mac. Training transcripts stay in memory. Temporary clips are cleaned on exit. The next import removes abandoned staging directories after interrupted runs.
 - [Training](../scripts/voice/adapt.py) freezes the pinned [VoxCPM2 base model](https://huggingface.co/mlx-community/VoxCPM2-4bit). Rank-8 LoRA layers update the query, value and output projections in the final three diffusion transformer attention blocks. This trains 178,176 scalar parameters on the pinned model. The base weights remain unchanged.
 - A separate validation split takes the fourth clip and every fifth clip thereafter. The first clip is the reference and stays in training. With target features `x` and Gaussian noise `z`, the estimator sees `x + t · (z − x)` and learns the velocity `z − x` with mean squared error. See the [upstream flow implementation](https://github.com/OpenBMB/VoxCPM/blob/main/src/voxcpm/modules/locdit/unified_cfm.py).
 - AdamW uses a learning rate of 0.00035, batch size 16, gradient norm limit 1 and 48–480 updates. The trainer evaluates a fixed validation batch every eight steps and at the end. It saves the best trained checkpoint. A score measures a reconstruction objective on a small sample. Listen to decide which voice to use.
-- [Loading](../scripts/voice/profiles.py) checks profile identifiers, file sizes and hashes. [Rendering](../scripts/voice/render.py) applies the chosen adapter in a fresh process. The reference-only comparison skips that adapter. Custom voices never use the built-in speaker’s continuation clips. See [data handling](../SECURITY.md) for storage locations.
+- [Loading](../scripts/voice/profiles.py) checks profile identifiers, file sizes and hashes. [Rendering](../scripts/voice/render.py) loads the selected adapter in a local worker and reloads the base model when the adapter changes. The reference-only comparison skips that adapter. Custom voices never use the built-in speaker’s continuation clips. See [data handling](../SECURITY.md) for storage locations.
