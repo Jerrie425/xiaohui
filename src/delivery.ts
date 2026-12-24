@@ -16,7 +16,7 @@ import {
   type Session,
   type LibraryRequest,
 } from "./memory";
-import { withSpeech, clearSpeech } from "./speech";
+import { withSpeech, clearSpeech, observeSpeech } from "./speech";
 import { invoke } from "@tauri-apps/api/core";
 
 export type Target = {
@@ -117,13 +117,18 @@ export async function wx<T = Target>(
   op: string,
   args: Record<string, string> = {},
 ): Promise<T> {
+  const payload = withSpeech(op, args);
   const v = JSON.parse(
     await invoke<string>("wechat", {
-      payload: JSON.stringify({ op, ...withSpeech(op, args) }),
+      payload: JSON.stringify({ op, ...payload }),
     }),
   );
   if (v.error)
     throw new BeforeClick(v.error, v.retry === true, v.resume === true);
+  // A local feedback view must never turn a confirmed send into a retry.
+  try {
+    observeSpeech(op, payload, v);
+  } catch {}
   return v;
 }
 function cleaned(text: string) {
@@ -773,6 +778,12 @@ export async function runQueue(
         split: session.split,
         opening,
         follow_up: !source && !opening,
+        ...(!source && session.enabled
+          ? {
+              focus: session.policy.focus ?? "mix",
+              topic_only: session.policy.topicOnly !== false,
+            }
+          : {}),
         opener: session.enabled ? opener : "",
       },
       profile: p.profile,
@@ -783,6 +794,7 @@ export async function runQueue(
       .split("\n")
       .map((line) => JSON.parse(line));
     const tail = events.at(-1);
+    if (!source && tail?.skipped === true) return null;
     if (!tail?.id) throw Error(tail?.error || "模型没有生成完整回复");
     const detailed = events.some((v) => v.detailed);
     const research = events.find((v) => v.research)?.research;
@@ -923,6 +935,7 @@ export async function runQueue(
       ui.generating(true);
       try {
         const result = await model(undefined, action !== "idle");
+        if (!result) failure = "没有适合接着聊的话题，本次跳过";
         text = cleaned(result?.raw || "");
         if (!valid()) return true;
         void p.refresh().catch(() => {});
@@ -1242,7 +1255,7 @@ export async function runQueue(
     stopped = true;
   }
 }
-class BeforeClick extends Error {
+export class BeforeClick extends Error {
   constructor(
     message: string,
     public retry = false,

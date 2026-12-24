@@ -1,6 +1,7 @@
 """Headless tests of Voice Studio. The test bridge never has a contact or API key."""
 
 import json
+import os
 from pathlib import Path
 import socket
 import sys
@@ -49,7 +50,9 @@ window.__TAURI_INTERNALS__={invoke:async (cmd,args)=>{
     if(payload.id!==sid)throw Error("wrong voice");
     studio.voices=[];studio.job={stage:"idle"};
   }
-  if(op==="listenDemo"){return "{}";}
+  if(op==="voiceMeter")return JSON.stringify({levels:[],seconds:0});
+  if(op==="warmVoice")return JSON.stringify({status:"ready"});
+  if(op==="listenDemo")return JSON.stringify({status:"ok",seconds:2.83,levels:Array.from({length:64},(_,i)=>Math.round(75*Math.sin(i*.22)**2+9))});
   if(!op.startsWith("studio"))throw Error("Unexpected bridge access");
   return JSON.stringify(studio);
 }};
@@ -91,7 +94,11 @@ def test_voice_studio(isolated_backend, tmp_path, monkeypatch, launch_ui):
 
             def shot(name):
                 page.screenshot(
-                    path=str(tmp_path / f"{name}.png"), animations="disabled"
+                    path=str(
+                        Path(os.getenv("XIAOHUI_UI_PREVIEW", str(tmp_path)))
+                        / f"voice-{name}.png"
+                    ),
+                    animations="disabled",
                 )
 
             btn("声音工作室").click()
@@ -170,6 +177,27 @@ def test_voice_studio(isolated_backend, tmp_path, monkeypatch, launch_ui):
                 "lexicon": [["AI", "诶爱"]],
             }
             assert demos[0]["speechOptions"] == demos[1]["speechOptions"]
+            page.get_by_label("声音性格", exact=True).select_option("wry")
+            page.get_by_label("偏好情绪", exact=True).select_option("cute")
+            page.get_by_label("停顿", exact=True).select_option("breath")
+            btn("预热音色").click()
+            expect(btn("已预热")).to_be_visible()
+            btn("慢一点").click()
+            expect(btn("慢一点")).to_have_attribute("aria-pressed", "true")
+            btn("微调后").click()
+            opts = json.loads(
+                page.evaluate("ops.filter(v=>v.op==='listenDemo').at(-1).speechOptions")
+            )
+            assert (
+                opts["persona"] == "wry"
+                and opts["feeling"] == "cute"
+                and opts["pause"] == "breath"
+            )
+            assert opts["learning"]["tempo"] == -1
+            assert "这个AI真方便" not in page.evaluate("JSON.stringify(localStorage)")
+            page.locator(".speech-editor summary").click()
+            page.locator(".studio-main").evaluate("(el)=>el.scrollTop=0")
+            shot("preferences")
             assert "练习稿 · 星期六" not in page.evaluate(
                 "JSON.stringify(localStorage)"
             )
@@ -180,7 +208,7 @@ def test_voice_studio(isolated_backend, tmp_path, monkeypatch, launch_ui):
             btn("确认删除").click()
             expect(btn("一键本机微调")).to_be_disabled()
             assert not page.evaluate(
-                "ops.some(v=>!v.op.startsWith('studio') && v.op!=='listenDemo')"
+                "ops.some(v=>!v.op.startsWith('studio') && !['listenDemo','warmVoice','voiceMeter'].includes(v.op))"
             )
             assert not page.evaluate(
                 "Object.keys(localStorage).some(k=>k.startsWith('xiaohui.speech.'))"

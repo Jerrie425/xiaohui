@@ -43,7 +43,8 @@ assert.equal(
   ),
   "daily",
 );
-console.log("11 schedule checks passed");
+assert.equal(due(later, policy, state, true, t.getTime()), undefined);
+console.log("12 schedule checks passed");
 
 for (const line of [
   "好累，不想说话了",

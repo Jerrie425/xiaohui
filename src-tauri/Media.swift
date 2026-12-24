@@ -98,21 +98,25 @@ enum Material {
       else { throw StudioError("无法读取这段录音。") }
       let duration = Double(file.length) / format.sampleRate
       limited = duration > 60
-      let frames = AVAudioFrameCount(min(file.length, Int64(format.sampleRate * 60)))
-      guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+      guard file.length > 0, let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192)
+      else {
         throw StudioError("无法读取这段录音。")
       }
-      try file.read(into: buf, frameCount: frames)
-      guard let channels = buf.floatChannelData, buf.frameLength > 0 else {
+      var samples = [Float]()
+      let cap = Int(min(Double(file.length), format.sampleRate * 60))
+      while samples.count < cap {
+        let n = AVAudioFrameCount(min(8192, cap - samples.count))
+        try file.read(into: buf, frameCount: n)
+        guard let channels = buf.floatChannelData, buf.frameLength > 0 else { break }
+        let data = (0..<Int(format.channelCount)).map {
+          Array(UnsafeBufferPointer(start: channels[$0], count: Int(buf.frameLength)))
+        }
+        samples.append(contentsOf: mono(data))
+      }
+      guard !samples.isEmpty, samples.allSatisfy({ $0.isFinite }) else {
         throw StudioError("无法读取这段录音。")
       }
-      let samples = Array(UnsafeBufferPointer(start: channels[0], count: Int(buf.frameLength)))
-      if let stats = prosody(samples, rate: format.sampleRate) { blocks.append(stats) }
-      if let transcript = localASR(samples, rate: Int(format.sampleRate)) {
-        blocks.append("转写（可能有误）\n" + transcript)
-      } else if !blocks.isEmpty {
-        blocks.append("未得到语音转写，仅分析了音量和停顿。")
-      }
+      blocks = voiceBlocks(samples, rate: Int(format.sampleRate))
     default:
       guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else {
         throw StudioError("无法读取这张图片。")
@@ -122,17 +126,21 @@ enum Material {
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1600,
       ]
-      var seen = Set<String>()
       let animated = count > 1 && ["gif", "webp"].contains(ext)
       if animated {
         kind = "sticker"
-        limited = count > 3
-      }
-      for idx in (animated ? [0, count / 2, count - 1] : [0]) {
-        guard let image = CGImageSourceCreateThumbnailAtIndex(src, idx, options as CFDictionary)
-        else { continue }
-        let text = describe(image)
-        if !text.isEmpty, seen.insert(text).inserted { blocks.append(text) }
+        limited = count > 6
+        var frames = [Frame]()
+        var small = options
+        small[kCGImageSourceThumbnailMaxPixelSize] = 800
+        for i in indices(count, maxCount: 16) {
+          guard let image = CGImageSourceCreateThumbnailAtIndex(src, i, small as CFDictionary)
+          else { continue }
+          frames.append(Frame(image, "[帧 \(i+1)/\(count)]"))
+        }
+        blocks = timeline(frames, maxCount: 6, budget: limit)
+      } else if let image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) {
+        blocks = [describe(image)]
       }
     }
     let output = blocks.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -143,7 +151,182 @@ enum Material {
     ]
   }
 
+  // Focus the OCR budget on changing frames. The first and last frames
+  // establish direction. Intermediate frames are picked by novelty at low
+  // resolution, then returned in time order to keep captions intelligible.
+  struct Frame {
+    let image: CGImage
+    let caption: String
+    let signature: [UInt8]
+
+    init(_ image: CGImage, _ caption: String) {
+      self.image = image
+      self.caption = caption
+      var data = [UInt8](repeating: 0, count: 32 * 24)
+      data.withUnsafeMutableBytes { bytes in
+        if let ctx = CGContext(
+          data: bytes.baseAddress, width: 32, height: 24, bitsPerComponent: 8, bytesPerRow: 32,
+          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        {
+          ctx.interpolationQuality = .medium
+          ctx.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 24))
+        }
+      }
+      signature = data
+    }
+
+    func distance(_ other: Frame) -> Double {
+      Double(zip(signature, other.signature).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) })
+        / Double(signature.count)
+    }
+  }
+
+  static func indices(_ count: Int, maxCount: Int) -> [Int] {
+    guard count > 0, maxCount > 0 else { return [] }
+    let n = min(count, maxCount)
+    if n == 1 { return [0] }
+    return (0..<n).map { Int((Double($0) * Double(count - 1) / Double(n - 1)).rounded()) }
+  }
+
+  static func highlights(_ frames: [Frame], maxCount: Int) -> [Int] {
+    if frames.count <= maxCount { return Array(frames.indices) }
+    if maxCount < 2 { return indices(frames.count, maxCount: maxCount) }
+    var selected = Set([0, frames.count - 1])
+    while selected.count < maxCount {
+      var chosen: Int?
+      var high = -1.0
+      for i in frames.indices where !selected.contains(i) {
+        let diff = selected.map { frames[i].distance(frames[$0]) }.min() ?? 0
+        let spacing = selected.map { abs(i - $0) }.min() ?? 0
+        // Keep small subtitle and facial movements in a mostly static scene.
+        let value = diff + Double(spacing) * 0.85
+        if value > high {
+          high = value
+          chosen = i
+        }
+      }
+      if let chosen { selected.insert(chosen) } else { break }
+    }
+    return selected.sorted()
+  }
+
+  static func timeline(_ frames: [Frame], maxCount: Int, budget: Int) -> [String] {
+    let chosen = highlights(frames, maxCount: maxCount)
+    var last = Set<String>()
+    var blocks = [String]()
+    var remaining = budget
+    for i in chosen {
+      guard remaining > 25 else { break }
+      let f = frames[i]
+      let description = autoreleasepool { describe(f.image) }
+      let rows = description.split(separator: "\n").map { String($0) }
+      let novel = rows.filter { !last.contains($0) }
+      if !rows.isEmpty { last = Set(rows) }
+      if novel.isEmpty { continue }
+      let room = max(160, budget / max(1, chosen.count))
+      let value = f.caption + " " + novel.joined(separator: "\n")
+      let unit = String(value.prefix(min(remaining, room + 70)))
+      blocks.append(unit)
+      remaining -= unit.count + 2
+    }
+    return blocks
+  }
+
+  // Mix available channels in chunks. If they cancel each other, keep the
+  // loudest channel rather than losing all speech from a stereo recording.
+  static func mono(_ channels: [[Float]]) -> [Float] {
+    guard let first = channels.first, !first.isEmpty, channels.count <= 8,
+      channels.allSatisfy({ $0.count == first.count })
+    else { return [] }
+    if channels.count == 1 { return first }
+    var mixed = [Float](repeating: 0, count: first.count)
+    var loudest = first
+    var peak = Double(0)
+    for channel in channels {
+      var level = Double(0)
+      for i in mixed.indices {
+        mixed[i] += channel[i] / Float(channels.count)
+        level += Double(channel[i]) * Double(channel[i])
+      }
+      if level > peak {
+        peak = level
+        loudest = channel
+      }
+    }
+    return mixed.reduce(0.0) { $0 + Double($1) * Double($1) } < peak * 0.01 ? loudest : mixed
+  }
+
+  private static func voiceBlocks(_ samples: [Float], rate: Int) -> [String] {
+    guard rate > 0, !samples.isEmpty else { return [] }
+    var blocks = [String]()
+    if let stats = prosody(samples, rate: Double(rate)) { blocks.append(stats) }
+    if let text = localASR(samples, rate: rate) {
+      blocks.append("语音转写（可能有误）\n" + text)
+    } else if !blocks.isEmpty {
+      blocks.append("未得到语音转写，仅分析了音量和停顿。")
+    }
+    return blocks
+  }
+
+  // Decode only the first audio track of a user-selected local video. Keep
+  // the original timeline (including silence preceding the first sample).
+  static func soundtrack(_ asset: AVAsset, track: AVAssetTrack, duration: Double) throws -> [Float]
+  {
+    let rate = 16000
+    guard duration.isFinite, duration > 0 else { return [] }
+    let capacity = Int(min(60, duration) * Double(rate))
+    let reader = try AVAssetReader(asset: asset)
+    let audio = AVAssetReaderAudioMixOutput(
+      audioTracks: [track],
+      audioSettings: [
+        AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+        AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false,
+        AVLinearPCMIsNonInterleaved: false,
+      ])
+    guard reader.canAdd(audio) else { return [] }
+    audio.alwaysCopiesSampleData = false
+    reader.add(audio)
+    reader.timeRange = CMTimeRange(
+      start: .zero, duration: CMTime(value: Int64(capacity), timescale: CMTimeScale(rate)))
+    guard reader.startReading() else { return [] }
+    defer { reader.cancelReading() }
+    var result = [Float](repeating: 0, count: capacity)
+    var end = 0
+    for _ in 0..<32768 {
+      if Task.isCancelled { return [] }
+      guard let buffer = audio.copyNextSampleBuffer() else { break }
+      guard let block = CMSampleBufferGetDataBuffer(buffer),
+        let desc = CMSampleBufferGetFormatDescription(buffer),
+        let format = CMAudioFormatDescriptionGetStreamBasicDescription(desc)?.pointee,
+        format.mSampleRate == Double(rate), format.mChannelsPerFrame == 1,
+        format.mBytesPerFrame == 4,
+        format.mFormatFlags & kAudioFormatFlagIsFloat != 0
+      else { return [] }
+      let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
+      guard time.isFinite, time >= (-2), time < 60 else { continue }
+      let first = Int((time * Double(rate)).rounded())
+      let offset = max(0, -first)
+      let dest = max(0, first)
+      let count = min(CMBlockBufferGetDataLength(block) / 4 - offset, capacity - dest)
+      if count <= 0 { continue }
+      let code = result.withUnsafeMutableBytes { raw in
+        CMBlockBufferCopyDataBytes(
+          block, atOffset: offset * 4, dataLength: count * 4,
+          destination: raw.baseAddress!.advanced(by: dest * 4))
+      }
+      if code != kCMBlockBufferNoErr { return [] }
+      end = max(end, dest + count)
+      if end >= capacity { break }
+    }
+    guard reader.status != .failed && end > 0 && result.allSatisfy({ $0.isFinite }) else {
+      return []
+    }
+    return Array(result.prefix(end))
+  }
+
   private final class ResultBox: @unchecked Sendable {
+    var audio = [Float]()
+    var hasTrack = false
     var blocks = [String]()
     var failure: StudioError?
     let done = DispatchSemaphore(value: 0)
@@ -155,7 +338,11 @@ enum Material {
     let task = Task.detached {
       defer { box.done.signal() }
       do {
-        let asset = AVURLAsset(url: url)
+        let asset = AVURLAsset(
+          url: url,
+          options: [
+            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue
+          ])
         let duration = try await asset.load(.duration).seconds
         guard duration.isFinite, duration > 0, duration <= 3600 else {
           box.failure = StudioError("请选择一小时以内的视频。")
@@ -164,18 +351,25 @@ enum Material {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 1152, height: 1152)
-        var seen = Set<String>()
-        for point in samplePoints(duration, 6) {
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.12, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+        var frames = [Frame]()
+        let count = max(3, min(18, Int(ceil(duration / 0.8))))
+        for i in 0..<count {
           if Task.isCancelled { return }
+          let point = duration * (Double(i) + 0.45) / Double(count)
           guard
             let frame = try? await generator.image(
-              at: CMTime(seconds: point, preferredTimescale: 600))
+              at: CMTime(seconds: point, preferredTimescale: 600)),
+            frame.actualTime.seconds.isFinite
           else { continue }
-          let text = autoreleasepool { describe(frame.image) }
-          if !text.isEmpty, seen.insert(text).inserted {
-            box.blocks.append(String(format: "[%.1fs] ", frame.actualTime.seconds) + text)
-          }
+          frames.append(Frame(frame.image, String(format: "[%.1fs] ", frame.actualTime.seconds)))
         }
+        if let track = try? await asset.loadTracks(withMediaType: .audio).first {
+          box.hasTrack = true
+          box.audio = (try? soundtrack(asset, track: track, duration: duration)) ?? []
+        }
+        box.blocks = timeline(frames, maxCount: 9, budget: box.audio.isEmpty ? limit : 2050)
       } catch { box.failure = StudioError("无法读取这个文件，请检查格式后重试。") }
     }
     if box.done.wait(timeout: .now() + 40) != .success {
@@ -183,6 +377,16 @@ enum Material {
       throw StudioError("无法读取这个文件，请检查格式后重试。")
     }
     if let failure = box.failure { throw failure }
+    if box.hasTrack {
+      let speech = voiceBlocks(box.audio, rate: 16000)
+      if !speech.isEmpty {
+        let available = max(1650, limit - box.blocks.joined(separator: "\n\n").count - 80)
+        box.blocks.append(
+          "视频音轨（最多前 60 秒）\n" + String(speech.joined(separator: "\n").prefix(available)))
+      } else if !box.blocks.isEmpty {
+        box.blocks.append("音轨未能转写，请只参考已抽取的画面。")
+      }
+    }
     return box.blocks
   }
 
@@ -216,16 +420,26 @@ enum Material {
     ocr.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
     ocr.recognitionLevel = .accurate
     ocr.usesLanguageCorrection = true
+    ocr.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+    ocr.automaticallyDetectsLanguage = true
     let handler = VNImageRequestHandler(cgImage: image, options: [:])
     var lines = [String]()
     if (try? handler.perform([ocr])) != nil {
-      for item in (ocr.results ?? []).prefix(90) {
+      let observations = (ocr.results ?? []).sorted { a, b in
+        let ay = Int((a.boundingBox.midY * 65).rounded())
+        let by = Int((b.boundingBox.midY * 65).rounded())
+        return ay == by ? a.boundingBox.minX < b.boundingBox.minX : ay > by
+      }
+      for item in observations.prefix(90) {
         if let result = item.topCandidates(1).first, result.confidence >= 0.43 {
-          lines.append(String(result.string.prefix(420)))
+          let line = String(result.string.prefix(420)).trimmingCharacters(
+            in: .whitespacesAndNewlines)
+          if !line.isEmpty && lines.last != line { lines.append(line) }
         }
       }
     }
-    if labels && lines.count < 4 {
+    if labels && !lines.isEmpty { lines[0] = "画面文字 · " + lines[0] }
+    if labels && lines.count < 5 {
       let classify = VNClassifyImageRequest()
       if (try? handler.perform([classify])) != nil {
         let tags = (classify.results ?? []).filter { $0.confidence > 0.50 }.prefix(4).map {
@@ -280,7 +494,7 @@ enum Material {
     let input = Pipe()
     let output = Pipe()
     process.executableURL = engineRoot.appendingPathComponent("python/bin/python3")
-    process.arguments = ["-I", "-B", script.path, String(rate)]
+    process.arguments = ["-I", "-B", script.path, String(rate), "--timestamps"]
     process.environment = VoiceStudio.shared.environment
     process.standardError = FileHandle.nullDevice
     process.standardInput = input

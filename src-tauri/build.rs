@@ -21,6 +21,7 @@ fn main() {
                 "WeChat.swift",
                 "VoiceStudio.swift",
                 "Media.swift",
+                "QuickVoice.swift",
                 "-o",
                 &lib
             ])
@@ -30,6 +31,7 @@ fn main() {
         println!("cargo:rerun-if-changed=WeChat.swift");
         println!("cargo:rerun-if-changed=VoiceStudio.swift");
         println!("cargo:rerun-if-changed=Media.swift");
+        println!("cargo:rerun-if-changed=QuickVoice.swift");
         println!("cargo:rerun-if-changed=../scripts/voice");
         println!("cargo:rustc-link-search=native={out}");
         println!("cargo:rustc-link-search=native=/usr/lib/swift");

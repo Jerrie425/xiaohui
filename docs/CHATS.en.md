@@ -32,7 +32,18 @@ Natural pacing leaves a little more time for unfinished messages. Choose a quick
 
 Experimental image and sticker recognition starts off and needs Screen Recording permission. It checks only identifiable image areas in visible new messages and is unavailable in mentions-only mode. The image is neither saved nor uploaded. Extracted words and visual labels can enter model context and chat history. Recognition can miss or misread images. Confirm that participants agree before enabling it.
 
+## Send one voice clip
+
+1. Log into WeChat. Set the Mac input to BlackHole 2ch and keep normal output on your speakers or headphones. Grant WeChat microphone access and close other apps using the virtual device.
+2. Use **Quick voice** from Home or a voice profile. Search filters the current page. Page through chats or open the chat in WeChat and refresh. Check the name and group size in the detached window.
+3. Select a voice and type one line of up to 90 characters. Preview locally or send directly. A preview is held in memory for 90 seconds. Changing the target, line, voice or delivery options invalidates it.
+4. Check WeChat for the voice bubble. One selection sends one clip. A draft, changed chat, occupied device or new arrival during synthesis blocks sending. An uncertain result will never trigger an automatic retry or a text fallback. Quick voice leaves your auto-reply settings unchanged.
+
 ## Proactive messages and pausing
+
+With memory enabled, choose **Conversation starters** to follow up on plans or share an idea about a hobby. Xiaohui considers up to 80 recent records within the selected memory window. It looks for incoming messages, corrections and a reason to follow up. For example, a future interview invites a question about preparation. A cancellation closes the topic. Undated imports can inform interests, but cannot establish a schedule.
+
+In groups only activities with evidence of shared participation qualify. Topic extraction uses local keyword rules and can miss nuances. An opener includes the chosen excerpt and applicable style examples. It omits the full chat history. In mixed mode you can allow an opener without a suitable topic. Idle follow-ups always need one. Explicit requests for quiet and conversation endings suppress follow-ups.
 
 The daily opener and quiet-time follow-up each run at most once a day from 09:00 to 22:00 on your Mac’s clock. Choose 1, 5, 15, 30 or 60 quiet minutes after recent activity. An unanswered opener gets no follow-up. A closing message or request for space suppresses the current follow-up. An explicitly selected one-time startup opener is attempted immediately.
 

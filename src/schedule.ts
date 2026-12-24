@@ -16,9 +16,10 @@ export function due(
   hello: boolean,
   repliedAt: number,
 ): Action | undefined {
+  if (state.waiting) return;
   if (hello) return "hello";
   const h = d.getHours();
-  if (h < 9 || h >= 22 || state.waiting) return;
+  if (h < 9 || h >= 22) return;
   const elapsed = d.getTime() - Math.max(repliedAt, state.last || 0);
   const clock =
     String(h).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");

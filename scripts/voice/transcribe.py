@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 
-def transcript(audio, rate, recognizer):
+def transcript(audio, rate, recognizer, *, timestamps=False):
     import numpy as np
 
     if (
@@ -37,7 +37,8 @@ def transcript(audio, rate, recognizer):
         if len(chunk) > rate // 5 and np.max(np.abs(chunk)) > 0.004:
             text = recognizer(chunk, rate, language=None).strip()
             if text:
-                parts.append(text)
+                stamp = f"[{start/rate:.1f}–{end/rate:.1f}s] " if timestamps else ""
+                parts.append(stamp + text)
         start = end
     return "\n".join(parts)[:3900]
 
@@ -55,5 +56,10 @@ if __name__ == "__main__":
         from render import recognize
         import numpy as np
 
-        text = transcript(np.frombuffer(buf, dtype="<f4"), rate, recognize)
+        text = transcript(
+            np.frombuffer(buf, dtype="<f4"),
+            rate,
+            recognize,
+            timestamps=sys.argv[2:] == ["--timestamps"],
+        )
         dest.write(json.dumps({"text": text}, ensure_ascii=False).encode("utf8"))

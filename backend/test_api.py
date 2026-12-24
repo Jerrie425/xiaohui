@@ -858,3 +858,23 @@ def test_local_material_is_one_shot_and_bound(client, monkeypatch):
     packet = json.loads(h.post("chat/generate", json=original).text.splitlines()[-1])
     log = h.get(f"conversations/{packet['id']}/messages").json()
     assert [s["content"] for s in log] == [d["text"], "今天早点到。"]
+
+
+def test_skip_without_topic_never_calls_provider(client, monkeypatch):
+    d = setup_data(client)
+    d.update(
+        text="主动开场",
+        auto=dict(
+            scope="f" * 32,
+            direct=True,
+            destination=DESTINATION,
+            window=10,
+            opening=True,
+            topic_only=True,
+        ),
+    )
+    monkeypatch.setattr(a, "provider", lambda *args: pytest.fail("Nothing to share"))
+    response = client.post("chat/generate", json=d)
+    assert response.status_code == 200
+    assert json.loads(response.text) == {"skipped": True}
+    assert client.get("conversations").json() == []

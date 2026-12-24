@@ -256,6 +256,7 @@ final class Binding {
     let knownLayout:Bool
     var armed=false, proactive=false, listen=false, speak=false
     var speaker="qingyu"
+    var manual=false
     var pictures=false
     var photoCache=[String:MessageRow]()
     var observedMembers=[String:String]()
@@ -333,8 +334,8 @@ final class Binding {
     }
     deinit{stop()}
 }
-private var bindings=[String:Binding]()
-private let nativeLock=NSLock()
+var bindings=[String:Binding]()
+let nativeLock=NSLock()
 func selectedChat(_ pin:String)throws->Binding{
     guard let b=bindings[pin],b.pin==pin else{throw Failure.changed}
     return b
@@ -463,7 +464,25 @@ func readPhoto(_ b:Binding,_ bubble:AX,_ id:String,_ label:String,_ preview:Stri
     guard let rect=bounds(),let image=cropPhoto(rect,w,b.app.processIdentifier,b.name),
         frame(b.window)==w,frame(bubble)==f,bounds()==rect, bubbleKey(b,bubble)==id,
         (try? b.validate()) != nil else{return nil}
-    guard let text=photoDescription(Material.describe(image),label:label) else{return nil}
+    var caption=Material.describe(image)
+    if label=="表情" {
+        // Sample one further pose only while the very same bubble is visible.
+        // The second capture is bounded to the original media rectangle.
+        sleepFor(0.16)
+        guard !minimized(b.window),frame(b.window)==w,frame(bubble)==f,bounds()==rect,
+              bubbleKey(b,bubble)==id,(try? b.validate()) != nil,
+              let second=cropPhoto(rect,w,b.app.processIdentifier,b.name),
+              frame(b.window)==w,frame(bubble)==f,bounds()==rect,bubbleKey(b,bubble)==id,
+              (try? b.validate()) != nil else {return nil}
+        let change=Material.Frame(image,"").distance(Material.Frame(second,""))
+        if change>4 {
+            let next=Material.describe(second)
+            if !next.isEmpty && next != caption {
+                caption += "\n后一帧 · "+next
+            }
+        }
+    }
+    guard let text=photoDescription(caption,label:label) else{return nil}
     return MessageRow(id:id,text:text,side:"in",member:member,picture:true)
 }
 
@@ -773,6 +792,10 @@ func previewSentence(_ source:String?, sample:(String,String))throws->(String,St
 func run(_ args:[String:String])throws->[String:Any]{
     let op=args["op"] ?? ""
     if op=="stop" || op=="release"{interruptVoice(args["pin"] ?? "")}
+    if op=="voiceMeter" {return PreviewMeter.shared.read(args["meter"] ?? "")}
+    if op=="warmVoice" {return try warmVoice(args)}
+    if op=="quickPreview" {return try QuickSend.shared.play(args)}
+    if op=="quickVoice" {return try QuickSend.shared.send(args)}
     if op=="materialPick" { return try Material.choose() }
     if op=="speak" {return try synthesizeReply(args)}
     if op.hasPrefix("studio") {
@@ -781,6 +804,7 @@ func run(_ args:[String:String])throws->[String:Any]{
             guard !bindings.values.contains(where: {$0.armed && $0.speak}) else {
                 throw StudioError("请先把运行中的会话切到文字回复，再操作音色。")
             }
+            Audition.shared.forget()
             unloadSpeechWhenIdle()
             if op=="studioStart" && !hasQingyuVoice() { throw StudioError("请先安装语音包。") }
             return try VoiceStudio.shared.run(op,args:args).merging(["installed":hasQingyuVoice()]){_,new in new}
@@ -797,15 +821,12 @@ func run(_ args:[String:String])throws->[String:Any]{
         let demo=try naturalSpeech(example.0,args["voice"] ?? "qingyu",context,comparison:args["comparison"]=="yes",options:args["speechOptions"])
         guard let current=channels(systemAudio,kAudioHardwarePropertyDefaultOutputDevice).first,
               current==out,deviceUID(current) != voiceUID else{throw Failure.input}
-        // Keep the preview away from the virtual microphone if the output
-        // device changes while synthesis is in progress.
-        let output=try requirePreviewOutput(deviceUID(out))
-        demo.playbackDeviceIdentifier=output
-        guard demo.playbackDeviceIdentifier==output,demo.play() else{throw Failure.input}
-        RunLoop.current.run(until:Date().addingTimeInterval(demo.duration+0.2))
-        return ["status":"ok"]
+        try playPreview(demo,meter:args["meter"])
+        return demo.summary.merging(["status":"ok","sentence":example.0]) { old,_ in old }
     }
     nativeLock.lock();defer{nativeLock.unlock()}
+    if op=="quickChoose" {return try QuickSend.shared.choose(args)}
+    if op=="quickRelease" {try QuickSend.shared.release(args["pin"]);return ["status":"ok"]}
     if op=="permission" {
         if !AXIsProcessTrusted(){_ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary);throw Failure.ax}
         return ["status":"ok"]
@@ -1153,6 +1174,9 @@ func voiceRequestAllowed(_ args:[String:String],proactive:Bool,latest:String)->B
 // During recording WeChat replaces the composer, so a full Conversation
 // cannot be constructed. Read the newest bubble of the bound history directly.
 func recordingAnchor(_ b:Binding,_ expected:String)->Bool {
+    if b.manual && b.proactive && expected==manualEmpty {
+        return !children(b.history).contains {ident($0)=="chat_bubble_item_view"}
+    }
     guard b.proactive, !expected.isEmpty,
           let last=children(b.history).last(where:{ident($0)=="chat_bubble_item_view"})
     else{return false}
@@ -1166,7 +1190,7 @@ func submitVoice(_ b:Binding,_ args:[String:String],_ rendered:NSSound?)throws->
         guard b.speak else{throw Failure.mode}
         if initiating {
             guard b.proactive && chat.pin==b.pin else{throw Failure.denied}
-            guard matchesAnchor(chat.rows,id) else{throw Failure.advanced}
+            guard validAnchor(b,chat.rows,id) else{throw Failure.advanced}
         }else{
             try chat.checkSource(b.pin,id,body,proof)
             if let edge=args["edge"],!edge.isEmpty,!matchesAnchor(chat.rows,edge){throw Failure.advanced}
@@ -1216,6 +1240,7 @@ func hasQingyuVoice()->Bool {
     guard FileManager.default.fileExists(atPath:engineRoot.appendingPathComponent("ready-v1").path),
           let file=Bundle.main.url(forResource:"qingyu",withExtension:"wav",subdirectory:"Voice"),
           Bundle.main.url(forResource:"render",withExtension:"py",subdirectory:"Voice") != nil,
+          Bundle.main.url(forResource:"prosody",withExtension:"py",subdirectory:"Voice") != nil,
           FileManager.default.isExecutableFile(atPath:engineRoot.appendingPathComponent("python/bin/python3").path),
           let data=try? Data(contentsOf:file) else{return false}
     let files=["model.safetensors","config.json","tokenizer.json","special_tokens_map.json","tokenizer_config.json"]
@@ -1247,7 +1272,7 @@ final class VoicePipe {
     }
     deinit { stop() }
     func frame(_ payload:Data, python:URL, script:URL, root:URL, environment:[String:String],
-               permitted:()->Bool, timeout:TimeInterval=55) throws -> Data {
+               warming:Bool=false, permitted:()->Bool, timeout:TimeInterval=55) throws -> Data {
         guard permitted(),payload.count<=8190 else{throw Failure.input}
         if process?.isRunning != true || now-used>100 {
             stop()
@@ -1288,6 +1313,11 @@ final class VoicePipe {
             var line=payload;line.append(10)
             try writer.write(contentsOf:line)
             let size=try bytes(4).reduce(0){$0*256+Int($1)}
+            if warming {
+                guard size==5,try bytes(5)==Data("READY".utf8),permitted() else {throw Failure.input}
+                used=now
+                return Data()
+            }
             guard size>44,size<4_100_000 else{throw Failure.input}
             let data=try bytes(size)
             guard data.starts(with:Data("RIFF".utf8)),data.subdata(in:8..<12)==Data("WAVE".utf8),permitted() else{throw Failure.input}
@@ -1301,7 +1331,22 @@ private let speechEngine=VoicePipe()
 func unloadSpeechWhenIdle() {
     if renderLock.try(){defer{renderLock.unlock()};speechEngine.stop()}
 }
-func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false,options:String?=nil)throws->NSSound{
+func warmVoice(_ args:[String:String])throws->[String:Any]{
+    guard let speaker=args["voice"] else{throw Failure.input}
+    try VoiceStudio.shared.reserveRender()
+    defer {VoiceStudio.shared.endRender()}
+    try checkSpeaker(speaker)
+    guard renderLock.try() else {throw StudioError("正在合成其他语音，请稍后再预热。")}
+    defer {renderLock.unlock()}
+    guard let script=Bundle.main.url(forResource:"render",withExtension:"py",subdirectory:"Voice") else{throw Failure.input}
+    let job=try JSONSerialization.data(withJSONObject:["voice":speaker,"warm":true])
+    do {
+        _=try speechEngine.frame(job,python:engineRoot.appendingPathComponent("python/bin/python3"),
+            script:script,root:engineRoot,environment:VoiceStudio.shared.environment,warming:true,permitted:{true})
+        return ["status":"ready"]
+    } catch {throw StudioError("预热失败，请检查语音包和可用内存。")}
+}
+func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String="",comparison:Bool=false,options:String?=nil)throws->SpeechFrame{
     guard !text.isEmpty,text.count<=90 else{throw Failure.input}
     try VoiceStudio.shared.reserveRender()
     defer { VoiceStudio.shared.endRender() }
@@ -1319,8 +1364,7 @@ func naturalSpeech(_ text:String,_ speaker:String,_ context:String,_ pin:String=
     let frame=try speechEngine.frame(job,python:engineRoot.appendingPathComponent("python/bin/python3"),
         script:script,root:engineRoot,environment:VoiceStudio.shared.environment,
         permitted:{pin.isEmpty || permittedVoice(pin)})
-    guard let audio=NSSound(data:frame),audio.duration>0.15,audio.duration<41 else{throw Failure.input}
-    return audio
+    return try SpeechFrame(frame)
 }
 func synthesizeReply(_ args:[String:String])throws->[String:Any]{
     guard let pin=args["pin"],let text=args["text"],let body=args["body"],!text.isEmpty,text.count<=90 else{throw Failure.denied}
@@ -1343,7 +1387,9 @@ func synthesizeReply(_ args:[String:String])throws->[String:Any]{
     let b=try selectedChat(pin)
     guard b.armed,permittedVoice(pin) else{throw Failure.denied}
     guard b.speak,b.armID==armID else{throw Failure.mode}
-    return try submitVoice(b,args,sound)
+    var reply=try submitVoice(b,args,try sound?.sound())
+    if let sound {reply.merge(sound.summary){old,_ in old}}
+    return reply
 }
 
 @_cdecl("studio_stop")

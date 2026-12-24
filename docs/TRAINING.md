@@ -52,6 +52,15 @@
 - 每个音色最多保存 16 条读音。用容易读对的同音字替换读音，在试听里先检查多音字和人名。替换只作用于语音，文字记录保持原样。
 - 设置对使用该音色的所有会话生效。用同一句没录过的内容对比仅参考音和微调后，再换一条语速不同的句子复查。先核对有没有漏词，再听音色与停顿。
 
+### 让试听结果影响下一条
+
+先选一个音色，在试听来信里填「我终于通过了」，再换成「今天有点委屈」。即使回复都是「嗯，我在听」，上下文也会影响轻重和停顿。按钮中的安慰、调侃、撒娇和认真场景可用作练习。需要控制读音时先填词典，再试听人名、数字和结尾。情绪指导不会额外往原话里插入语气词，也不保证每次都能准确表达。
+
+- **预热音色** 会加载合成和校对模型。选中快捷语音收件人或开启语音回复时也会尝试预热。工作进程空闲约两分钟后退出。换音色需要重新核对权重。
+- **平衡模式** 先检查音量、停顿、音高变化、语速和转写。首版符合要求就用它，必要时再比较其他候选。偏好只影响筛选和合成指导，不直接修改录音音高。
+- 试听后或在 **声音偏好** 里评价一条语音。比如连续给问句选「慢一点」，之后的问句会更偏向舒缓。每个音色有独立偏好，相似语境和近期评价权重更高。手动指定的语速、停顿和情绪表现优先。再次点击可撤销，换选项可修改。
+- 评价在这台 Mac 上更新偏好，不会改写微调权重。每个音色最多保留 64 条评价。最近 60 条台词仅保存在本次运行的内存中。删除音色或清空本音色评价会移除这部分记录。只听「仅参考音」时不会记录评价。
+
 ## English guide
 
 **Writing style.** Use [the style prompt](prompts/style.md) with your own AI and a few anonymized examples that cover different situations. The templates and app labels are in Chinese. Ask for a version 1 JSON card like the example above. In **微信自动回复 → 我的聊天方式**, preview each field before applying. This replaces the selected chat’s guide and short phrases, merges example pairs by incoming text and retains up to 30 pairs. Use 熟人 mode for examples. Matching examples can go to the chat provider. No LLM weights are updated.
@@ -61,6 +70,10 @@
 **Listen before sending.** Use the same new line for **仅参考音** (reference only) and **微调后** (with adapter). Try a question and a longer line with numbers. A lower loss cannot guarantee a more natural delivery. Save a quick voice separately if you prefer the reference. Preview works offline without WeChat. Select a voice per conversation in **小回的语音**. Pause automatic voice replies before training. Remove a voice from Voice Studio when permission ends. Deletion does not erase the original recordings or any copies.
 
 **Delivery and pronunciation.** Choose a voice and start with automatic pace and expression. Change one setting per listen. Candidate selection can favor speed or compare up to four takes if time permits. When enough clean audio is available, the app estimates pacing, pauses and pitch range to help select takes. Each voice can store up to 16 pronunciation substitutions. They affect speech only and apply to previews and all chats using that voice. Test short and long lines that were absent from the recordings.
+
+**Warm-up and ratings.** Use **Warm up** to load synthesis and transcription locally. A single worker is reused and exits after roughly two idle minutes. The **Balanced** setting accepts a strong first take or compares further candidates when the transcript, timing or dynamics need work. A voice personality guides delivery. Sensitive contexts can tone down a playful choice.
+
+Use **Voice preferences** to review previews and confirmed sends. Ratings on similar lines and recent ratings have more influence. Click again to undo or choose another option to change a rating. Each voice keeps up to 64 ratings locally. The last 60 lines across voices live only in memory during the session. Ratings update preferences without retraining the LoRA adapter. Reference-only comparisons do not count.
 
 ## Implementation notes
 

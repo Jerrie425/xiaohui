@@ -7,7 +7,7 @@ import { privateLine } from "./learning";
 const labels = {
   image: "图片",
   sticker: "动态表情",
-  video: "视频抽帧",
+  video: "视频画面与音轨",
   audio: "本机语音分析",
   pdf: "PDF",
   text: "文本",
@@ -107,6 +107,19 @@ export default function Attachment({
             <ScanText />
             {tr(labels[data.kind])} · {tr("本机预览")}
           </b>
+          {(data.kind === "video" ||
+            data.kind === "audio" ||
+            data.kind === "sticker") && (
+            <small>
+              {tr(
+                data.kind === "video"
+                  ? "按时间提取最多 9 个画面，音轨取前 60 秒。只会分享下方文字。"
+                  : data.kind === "audio"
+                    ? "本机分析前 60 秒，时间段为近似位置。"
+                    : "按顺序选取最多 6 个画面，重复文字会合并。",
+              )}
+            </small>
+          )}
           {data.limited && (
             <small>{tr("仅提取了部分内容，可能遗漏细节。")}</small>
           )}

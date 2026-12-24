@@ -51,6 +51,10 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                 yield "你们在干啥", None
             elif len(generations) == 18:
                 yield "我去\n" + "分析内容。" * 35 + "\n笑死我了", None
+            elif current is None:
+                # Explicitly allowing an opener without a topic still excludes
+                # generic one-word greetings and reminder spam.
+                yield "你们晚上都想吃啥呀？", None
             else:
                 yield "你好呀！", None
             return
@@ -526,6 +530,12 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                 page.get_by_label("知识问题按需联网").check()
                 page.locator(".config>summary").last.click()
                 page.get_by_label("开启时智能开场一次").check()
+                only_topic = page.get_by_label("没有合适的话题就不开场")
+                expect(only_topic).to_be_checked()
+                page.get_by_label("主动话题", exact=True).select_option("care")
+                expect(only_topic).to_have_count(0)
+                page.get_by_label("主动话题", exact=True).select_option("mix")
+                only_topic.uncheck()
                 enable()
                 page.wait_for_function("() => chat.openers?.length===1", timeout=10000)
                 assert page.evaluate("chat.openers") == ["你们在干啥"]
@@ -567,6 +577,7 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                      if(op==="list")return JSON.stringify({items:Object.entries(labels).map(([id,name])=>({id,name}))});
                      if(op==="choose")return JSON.stringify({name:labels[id],pin:id,memoryId:id});
                      if(op==="voiceStatus")return JSON.stringify({ready:true,qingyu:!window.missingSample, voices:window.availableVoices||[]});
+                     if(op==="warmVoice"){window.warmed=v.voice;return JSON.stringify({status:"ready"});}
                      if(op==="listenDemo"){window.localDemo=v;return "{}";}
                      const g=groups[pin];
                      const error=reason=>{g.errors.push(reason);throw Error(reason)};
@@ -967,9 +978,12 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                     has_text="主动聊天"
                 ).click()
                 page.get_by_role("checkbox", name="开启时智能开场一次").check()
+                pane.get_by_label("没有合适的话题就不开场").uncheck()
                 enable()
                 page.wait_for_function("()=>groups.c.voice.length===1", timeout=10000)
                 assert page.evaluate("groups.c.arm.speak") == "yes"
+                assert page.evaluate("window.warmed") == "qingyu"
+                assert page.evaluate("groups.c.voice[0].text") == "你们晚上都想吃啥呀？"
                 assert page.evaluate("groups.c.voice[0].initiating") == "yes"
                 assert page.evaluate("groups.c.voice[0].voice") == "qingyu"
                 assert page.evaluate("groups.c.sent") == []

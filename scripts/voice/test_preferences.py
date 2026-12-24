@@ -125,6 +125,9 @@ class SpeechPreferences(TestCase):
 
         self.assertEqual(transcript(xs, rate, read).splitlines(), ["ok"] * 3)
         self.assertEqual(sum(chunks), len(xs))
+        timed = transcript(xs, rate, read, timestamps=True).splitlines()
+        self.assertTrue(timed[0].startswith("[0.0–"))
+        self.assertTrue(timed[-1].endswith("34.0s] ok"))
         with self.assertRaises(ValueError):
             transcript(np.zeros(rate * 61), rate, read)
         self.assertEqual(transcript(np.zeros(rate), rate, read), "")

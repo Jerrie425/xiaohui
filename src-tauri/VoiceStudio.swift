@@ -235,7 +235,7 @@ final class VoiceStudio: @unchecked Sendable {
             proc.arguments = ["-IB", resources.appendingPathComponent("studio.py").path]
         }
         do { try proc.run() } catch { throw StudioError("无法启动本机语音环境，请先安装语音包。") }
-        job = ["stage": install ? "runtime" : "preparing", "done": 0, "total": 1]
+        job = ["stage": install ? "runtime" : "preparing", "done": 0, "total": 1, "mode": install ? "install" : (args["mode"] ?? "quick")]
         cancelling = false
         process = proc
         let request = payload
@@ -265,7 +265,7 @@ final class VoiceStudio: @unchecked Sendable {
                     } else {
                         lock.lock()
                         if !cancelling {
-                            job = ["stage": stage, "done": event["done"] as? Int ?? 0,
+                            job = ["stage": stage, "mode": job["mode"] as? String ?? "", "done": event["done"] as? Int ?? 0,
                                    "total": event["total"] as? Int ?? 1]
                         }
                         lock.unlock()

@@ -41,11 +41,15 @@ Compile the native message and window geometry fixtures without attaching to WeC
 ```bash
 checks=$(mktemp -d)
 xcrun swiftc -target arm64-apple-macosx15.0 \
-  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift scripts/geometry/main.swift \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift src-tauri/QuickVoice.swift scripts/geometry/main.swift \
   -o "$checks/geometry"
 "$checks/geometry"
 xcrun swiftc -target arm64-apple-macosx15.0 \
-  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift scripts/material/main.swift \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift src-tauri/QuickVoice.swift scripts/quick/main.swift \
+  -o "$checks/quick"
+"$checks/quick"
+xcrun swiftc -target arm64-apple-macosx15.0 \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift src-tauri/QuickVoice.swift scripts/material/main.swift \
   -o "$checks/material"
 "$checks/material"
 ```
@@ -65,7 +69,7 @@ To exercise the voice worker without sending anything, use the same temporary fo
 
 ```bash
 xcrun swiftc -target arm64-apple-macosx15.0 \
-  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift scripts/voice-worker/main.swift \
+  src-tauri/WeChat.swift src-tauri/VoiceStudio.swift src-tauri/Media.swift src-tauri/QuickVoice.swift scripts/voice-worker/main.swift \
   -o "$checks/voice-worker"
 "$checks/voice-worker" "$engine/python/bin/python3"
 "$checks/voice-worker" "$engine/python/bin/python3" "$HOME"
