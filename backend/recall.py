@@ -1,6 +1,7 @@
 """Local, per-session message history. No provider or WeChat I/O in this module."""
 
 from difflib import SequenceMatcher
+import thread_context
 from typing import Literal
 import re, secrets, hashlib
 from sqlalchemy import select
@@ -35,6 +36,8 @@ class Library(Recall):
     stage: str = Field(default="", pattern=r"^(?:[a-f0-9]{32})?$")
     before: int = Field(default=0, ge=0)
     limit: Limit = 100
+    query: str = Field(default="", max_length=100)
+    topic: Literal["", "称呼", "偏好", "共同梗", "近况"] = ""
 
 
 def stamp(scope, cid, text, answer, member):
@@ -212,6 +215,18 @@ def library(c, d):
     if d.action == "apply":
         merge(c, d)
     rows = read(c, d.scope, d.limit)
+    # Match inside the chosen window, before pagination, and only on a view.
+    if d.action == "view" and (d.query.strip() or d.topic):
+        needle = d.query.strip().casefold()
+        rows = [
+            (r, text)
+            for r, text in rows
+            if needle in text.casefold()
+            and (
+                not d.topic
+                or (r.side == "in" and thread_context.category(text) == d.topic)
+            )
+        ]
     page = [x for x in rows if not d.before or x[0].id < d.before]
     return dict(
         count=len(rows),
@@ -222,6 +237,11 @@ def library(c, d):
                 side=r.side,
                 text=text,
                 original=r.question is None,
+                **(
+                    {"topic": topic}
+                    if r.side == "in" and (topic := thread_context.category(text))
+                    else {}
+                ),
                 **({"member": r.speaker} if r.speaker and r.side == "in" else {}),
             )
             for r, text in page[-40:]
@@ -242,24 +262,40 @@ def terms(value):
     }
 
 
-def select_context(rows, prompt):
+def select_context(rows, prompt, member=""):
     if len(rows) <= 100:
         return rows
     chosen = set(range(len(rows) - 50, len(rows)))
     keys = terms(prompt[:400])
     ranked = []
     if keys:
-        for i, (_, text) in enumerate(rows[:-50]):
+        for i, (source, text) in enumerate(rows[:-50]):
+            if member and (source.side != "in" or source.speaker != member):
+                continue
             score = len(keys & terms(text[:2000]))
             if score:
                 ranked.append((score, i))
     for _, i in sorted(ranked, reverse=True)[:15]:
-        chosen.update(range(max(0, i - 1), min(len(rows), i + 2)))
+        if not member:
+            chosen.update(range(max(0, i - 1), min(len(rows), i + 2)))
+            continue
+        # Keep only confirmed answers to this member's older matching turn.
+        chosen.add(i)
+        question = rows[i][0].question
+        if question is not None:
+            for j in range(i + 1, min(len(rows), i + 4)):
+                if rows[j][0].question != question or rows[j][0].side != "out":
+                    break
+                chosen.add(j)
     return [rows[i] for i in sorted(chosen)]
 
 
-def context(c, auto, prompt, author):
-    rows = select_context(read(c, auto.scope, auto.window), prompt)
+def context(c, auto, prompt, author, history=None):
+    rows = select_context(
+        read(c, auto.scope, auto.window) if history is None else history,
+        prompt,
+        "" if auto.direct else auto.member,
+    )
     records = []
     for i, (r, text) in enumerate(rows):
         recent = i >= len(rows) - 16

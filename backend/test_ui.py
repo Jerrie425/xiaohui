@@ -1,6 +1,6 @@
 """Run separately after pnpm build. Uses temporary storage and no network provider."""
 
-import json, threading, socket, asyncio, time
+import json, threading, socket, asyncio, time, os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 from fastapi.staticfiles import StaticFiles
@@ -118,6 +118,10 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
 
             expect(button("生成回复")).to_be_visible()
             page.screenshot(path=str(tmp_path / "main.png"))
+            if preview := os.getenv("XIAOHUI_UI_PREVIEW"):
+                folder = Path(preview)
+                folder.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(folder / "welcome.png"), animations="disabled")
             page.emulate_media(color_scheme="dark")
             page.screenshot(path=str(tmp_path / "main-dark.png"))
             page.emulate_media(color_scheme="light")
@@ -283,6 +287,21 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                             "checkbox", name="接着聊", exact=False
                         )
                         expect(resume).not_to_be_checked()
+                        if not page.evaluate("!!window.guardChecked"):
+                            page.evaluate("window.guardChecked=true")
+                            page.get_by_role(
+                                "checkbox", name="仅允许", exact=False
+                            ).check()
+                            expect(button("开启自动回复")).to_be_disabled()
+                            details = page.get_by_text("核对上次的记忆", exact=True)
+                            details.click()
+                            click("清空记忆，保留历史记录")
+                            expect(button("确认清空会话记忆")).to_be_visible()
+                            page.locator(".clear-warning").get_by_role(
+                                "button", name="取消", exact=True
+                            ).click()
+                            details.click()
+                            expect(resume).to_be_visible()
                         resume.check()
                     page.get_by_role("checkbox", name="仅允许", exact=False).check()
                     click("开启自动回复")
@@ -333,6 +352,7 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                 page.get_by_text("核对上次的记忆").click()
                 expect(page.locator(".turns p")).to_have_count(10)
                 click("清空记忆，保留历史记录")
+                click("确认清空会话记忆")
                 expect(page.get_by_text("核对上次的记忆")).to_have_count(0)
                 choice.select_option("100")
                 page.get_by_label("补回当前未回复文字").check()
@@ -347,7 +367,9 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                 page.screenshot(path=str(tmp_path / "ready-compact.png"))
                 assert page.evaluate("document.documentElement.scrollWidth<=680")
                 page.set_viewport_size({"width": 1180, "height": 780})
-                page.locator(".config summary").first.click()
+                page.locator(".config summary").filter(
+                    has_text="我的聊天方式"
+                ).first.click()
                 page.locator(".drawer summary").filter(
                     has_text="我的说话样例"
                 ).first.click()
@@ -498,6 +520,7 @@ def test_ui(tmp_path, monkeypatch, isolated_backend, launch_ui):
                 assert "这就来" not in ctx(15)["我的口吻样例"]
                 page.get_by_text("核对上次的记忆").click()
                 click("清空记忆，保留历史记录")
+                click("确认清空会话记忆")
                 expect(page.get_by_text("核对上次的记忆")).to_have_count(0)
                 incoming("file", "", "unknown")
                 page.get_by_label("知识问题按需联网").check()

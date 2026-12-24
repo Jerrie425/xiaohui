@@ -7,6 +7,8 @@ import {
   ReviewList,
 } from "./ConversationTools";
 import type { Review, Resolve, Recent } from "./delivery";
+import { paceOf } from "./turn";
+import MemoryDesk, { MemoryIntro } from "./MemoryDesk";
 import { validAlias } from "./participation";
 import { vendorName, destination, type Config } from "./ProviderEditor";
 import { StyleCardEditor } from "./PromptTools";
@@ -37,6 +39,7 @@ import {
 } from "./delivery";
 import {
   ShieldCheck,
+  ScanLine,
   MessagesSquare,
   MessageSquareText,
   AudioLines,
@@ -61,6 +64,8 @@ type Manager = Props & {
   reportRooms: (summary: Overview) => void;
   onActive: (name: string) => void;
   visible: boolean;
+  memoryPage: boolean;
+  openRooms: () => void;
 };
 export default function Auto(p: Manager) {
   const fresh = (id: number): Slot => ({
@@ -139,6 +144,7 @@ export default function Auto(p: Manager) {
           ))}
         </div>
         <button
+          hidden={p.memoryPage}
           className="add-room"
           disabled={rooms.some((r) => !r.name && r.id === selected)}
           onClick={add}
@@ -215,6 +221,7 @@ function Room(
     ),
     [used, setUsed] = useState(0),
     [reuse, setReuse] = useState(false),
+    [clearing, askClear] = useState(false),
     [more, setMore] = useState(false),
     [turns, setTurns] = useState<Preview[]>([]),
     [hello, setHello] = useState(false),
@@ -234,6 +241,7 @@ function Room(
     !target.direct &&
     prefs.group.mode !== "all" &&
     (!validAlias(prefs.group.alias) || credential.test(prefs.group.alias));
+  const memoryChoice = enabled && memory.count > 0 && !reuse;
   const invalid =
     aliasMissing ||
     credential.test(examples) ||
@@ -259,6 +267,7 @@ function Room(
     setResearch(undefined);
     setPrefs(saved);
     setReuse(false);
+    askClear(false);
     setTurns([]);
     setHello(false);
     confirm(false);
@@ -439,6 +448,7 @@ function Room(
       : { ...memory, turns: [], count: result.count };
     persist(target.memoryId, { ...prefs, memory: updated });
     edit({ memory: updated });
+    askClear(false);
     setReuse(!clear);
     if (!clear) setBacklog(false);
     setTurns(result.rows);
@@ -511,7 +521,7 @@ function Room(
   async function start(restore?: Session) {
     if (
       invalid ||
-      (!confirmed && !restore) ||
+      (!restore && (!confirmed || memoryChoice)) ||
       !target ||
       running ||
       !p.ready ||
@@ -535,6 +545,7 @@ function Room(
       await wx("arm", {
         pin: target.pin,
         listen: prefs.listen ? "yes" : "no",
+        pictures: prefs.pictures && !mentionsOnly ? "yes" : "no",
         voice: prefs.speaker,
         speak: prefs.speech !== "text" ? "yes" : "no",
         proactive: proactive ? "yes" : "no",
@@ -542,10 +553,6 @@ function Room(
       if (!valid() || activeKey.current !== modelStamp(current.current)) {
         stop("配置已变化，请重新开启");
         return;
-      }
-      if (!restore && enabled && !reuse && memory.count) {
-        await p.library({ action: "drop", scope: memory.scope });
-        if (!valid()) return;
       }
       arming.current = false;
       const context: Session = {
@@ -622,6 +629,34 @@ function Room(
     }
   }
   const englishUI = useLanguage() === "en";
+  if (p.memoryPage) {
+    if (!input.selected) return null;
+    if (!target) return <MemoryIntro open={p.openRooms} />;
+    if (loading || locking)
+      return <p className="desk-quiet">{tr("读取中…")}</p>;
+    const actual = running && liveSession.current ? liveSession.current : prefs;
+    return (
+      <MemoryDesk
+        key={target.memoryId + actual.memory.scope}
+        room={target.memoryId}
+        name={target.name}
+        direct={!!target.direct}
+        running={running}
+        used={used}
+        prefs={actual}
+        library={p.library}
+        open={p.openRooms}
+        save={(v) => {
+          if (running || locking || loading) return;
+          edit(v);
+          persist(target.memoryId, {
+            ...readPreferences(target.memoryId),
+            ...v,
+          });
+        }}
+      />
+    );
+  }
   const RoomIcon = !target ? MessagesSquare : target.direct ? UserRound : Users;
   const times =
     [
@@ -884,22 +919,29 @@ function Room(
               </div>
             </div>
             {event && <p aria-live="polite">{statusText(event)}</p>}
-            <Feedback
-              items={recent}
-              save={(pair) => {
-                const ctx = liveSession.current;
-                if (!ctx) return;
-                const corrections = [
-                  ...ctx.corrections.filter(
-                    (i) => i.incoming !== pair.incoming,
-                  ),
-                  pair,
-                ].slice(-30);
-                ctx.corrections = corrections;
-                setPrefs((old) => ({ ...old, corrections }));
-                persist(ctx.key, { ...readPreferences(ctx.key), corrections });
-              }}
-            />
+            {target && (
+              <Feedback
+                key={target.pin}
+                room={target.memoryId}
+                items={recent}
+                save={(pair) => {
+                  const ctx = liveSession.current;
+                  if (!ctx) return;
+                  const corrections = [
+                    ...ctx.corrections.filter(
+                      (i) => i.incoming !== pair.incoming,
+                    ),
+                    pair,
+                  ].slice(-30);
+                  ctx.corrections = corrections;
+                  setPrefs((old) => ({ ...old, corrections }));
+                  persist(ctx.key, {
+                    ...readPreferences(ctx.key),
+                    corrections,
+                  });
+                }}
+              />
+            )}
             <References data={research} />
             <small>
               {tr("小回 ·")}{" "}
@@ -927,6 +969,25 @@ function Room(
                 />
               )}
               <div className="quick">
+                <label className="memoryLimit">
+                  {tr("接话节奏")}
+                  <select
+                    aria-label={tr("接话节奏")}
+                    value={prefs.pace}
+                    onChange={(e) => {
+                      const pace = paceOf(e.target.value);
+                      edit({ pace });
+                      persist(target.memoryId, {
+                        ...readPreferences(target.memoryId),
+                        pace,
+                      });
+                    }}
+                  >
+                    <option value="fast">{tr("尽快回复")}</option>
+                    <option value="natural">{tr("自然停顿")}</option>
+                    <option value="patient">{tr("多等一会")}</option>
+                  </select>
+                </label>
                 <label className="consent">
                   <input
                     type="checkbox"
@@ -980,7 +1041,7 @@ function Room(
               )}
               <div className="resume">
                 {" "}
-                {!!turns.length && (
+                {!!memory.count && !loading && (
                   <>
                     {enabled && (
                       <label className="consent">
@@ -997,10 +1058,12 @@ function Room(
                         {tr("条（本机共")} {memory.count} {tr("条）")}
                       </label>
                     )}
-                    <small>
+                    <small role={memoryChoice ? "status" : undefined}>
                       {tr("重名请核对。")}
                       {enabled
-                        ? tr("不勾选就开启会清除上次记忆和已导入文字。")
+                        ? tr(
+                            "勾选接着聊，或关闭记忆以保留旧记录。想从头开始，请在下方核对并清空记忆。",
+                          )
                         : tr("这次不读取或更新记忆。")}
                     </small>
                     <details className="turns">
@@ -1019,9 +1082,30 @@ function Room(
                           　{t.text}
                         </p>
                       ))}
-                      <button onClick={() => browseHistory(true)}>
-                        {tr("清空记忆，保留历史记录")}
-                      </button>
+                      {clearing ? (
+                        <div className="clear-warning" role="alert">
+                          <p>
+                            {tr(
+                              "清空会删除这个会话的记忆和导入文字，无法撤销。微信原文和回复历史会保留。",
+                            )}
+                          </p>
+                          <button onClick={() => askClear(false)}>
+                            {tr("取消")}
+                          </button>
+                          <button
+                            onClick={() => {
+                              askClear(false);
+                              void browseHistory(true);
+                            }}
+                          >
+                            {tr("确认清空会话记忆")}
+                          </button>
+                        </div>
+                      ) : (
+                        <button onClick={() => askClear(true)}>
+                          {tr("清空记忆，保留历史记录")}
+                        </button>
+                      )}
                     </details>
                   </>
                 )}
@@ -1070,7 +1154,7 @@ function Room(
                     <div className="flex-1" />
                     <select
                       aria-label={tr("关系")}
-                      value={tr(relationship)}
+                      value={relationship}
                       onChange={(e) => edit({ relationship: e.target.value })}
                     >
                       {["熟人", "普通朋友", "工作联系人"].map((r) => (
@@ -1155,6 +1239,31 @@ function Room(
                 }}
               />
               <VoiceSettings key={target.pin} prefs={prefs} edit={edit} />
+              {!mentionsOnly && (
+                <details className="config picture-tools">
+                  <summary>
+                    <ScanLine />
+                    {tr("图片与表情")}
+                    <span>{prefs.pictures ? tr("已开启") : tr("关闭")}</span>
+                    <ChevronRight />
+                  </summary>
+                  <div className="drawer">
+                    <label className="consent">
+                      <input
+                        type="checkbox"
+                        checked={prefs.pictures}
+                        onChange={(e) => edit({ pictures: e.target.checked })}
+                      />
+                      {tr("识别新图片和表情（实验性）")}
+                    </label>
+                    <small>
+                      {tr(
+                        "需要屏幕录制权限。只在本机分析新图片的可见区域，原图不保存、不上传。识别文字和画面标签会发给当前模型，并可能保存在历史中。发件人、方向或图片边界不明时跳过。",
+                      )}
+                    </small>
+                  </div>
+                </details>
+              )}
               {!mentionsOnly && (
                 <details className="config">
                   <summary>
@@ -1288,8 +1397,11 @@ function Room(
                   <span>
                     I authorize {label} to process{" "}
                     {backlog ? "unanswered text, " : ""}new messages
-                    {prefs.listen ? " including WeChat transcripts" : ""},
-                    examples{prefs.learn ? ", style statistics" : ""}
+                    {prefs.listen ? " including WeChat transcripts" : ""}
+                    {prefs.pictures && !mentionsOnly
+                      ? ", image text and visual labels"
+                      : ""}
+                    , examples{prefs.learn ? ", style statistics" : ""}
                     {enabled && prefs.notes.length ? ", relevant notes" : ""}
                     {enabled ? " and selected memories" : ""} from this chat.
                     Send{" "}
@@ -1308,6 +1420,9 @@ function Room(
                     {backlog ? tr("未回复文字和") : ""}
                     {tr("新来信")}
                     {prefs.listen ? tr("（含微信语音转写）") : ""}
+                    {prefs.pictures && !mentionsOnly
+                      ? tr("、图片文字和画面标签")
+                      : ""}
                     {tr("、样例")}
                     {prefs.learn ? tr("、口吻统计") : ""}
                     {enabled && prefs.notes.length ? tr("、适用备注") : ""}
@@ -1324,7 +1439,12 @@ function Room(
               </label>
               <button
                 className="primary"
-                disabled={invalid || !confirmed || locking || !p.ready}
+                title={
+                  memoryChoice ? tr("请先选择接着聊或关闭记忆") : undefined
+                }
+                disabled={
+                  invalid || memoryChoice || !confirmed || locking || !p.ready
+                }
                 onClick={() => void start()}
               >
                 <Play />

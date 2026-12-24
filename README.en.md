@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.2.0/Xiaohui-0.2.0-arm64.dmg">Download for Mac · 0.2.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.2.0">Release notes &amp; checksums</a>
+  <strong><a href="https://github.com/Jerrie425/xiaohui/releases/download/v0.3.0/Xiaohui-0.3.0-arm64.dmg">Download for Mac · 0.3.0 (DMG)</a></strong> · <a href="https://github.com/Jerrie425/xiaohui/releases/tag/v0.3.0">Release notes &amp; checksums</a>
 </p>
 
 Requires Apple silicon and macOS 15 or later. Open the DMG and drag Xiaohui into Applications. This build is ad hoc signed and has not been notarized by Apple.
@@ -18,21 +18,21 @@ Requires Apple silicon and macOS 15 or later. Open the DMG and drag Xiaohui into
 
 <p align="center">Voice Studio compares two takes of the same line. This silent demo shows the real interface with simulated data and timing.</p>
 
-[Welcome screen](./assets/readme/welcome.png) · [Managing two concurrent group chats](./assets/readme/chats.png)
+[First launch](./assets/readme/welcome.png) · [Two live chats](./assets/readme/chats.en.png) · [Search a chat’s memory](./assets/readme/memory.png)
 
-## What’s new in 0.2.0
+## What’s new in 0.3.0
 
-Click the Xiaohui icon to see active chats, today’s replies, pending messages and deliveries to review. The menu bar can pause all chats, resume the group you just paused or change the selected chat’s reply mode. Click **EN** in the upper right to switch the interface to English. Drafts and conversation data stay as you entered them.
+**Home, Chats, Memory, Voice and Settings** cover the main workflow. Home shows active conversations, today’s replies and any deliveries that need review. Use the chat bubble in the toolbar to draft a message without sending it.
 
-| Goal | Where to start |
+| What you want to do | Where to start |
 | --- | --- |
-| Reduce interruptions in groups | Choose **Join when relevant** or **Only when mentioned** and enter your group nickname. Mention-only mode disables proactive messages. |
-| Personalize replies | Opt into **Style and preferences** for a chat. Under **Recent replies**, edit an example to show how you would respond. |
-| Remember a member’s preference | Save a note for a specific member for 7 days, 30 days or indefinitely. Applicable notes are used only while memory is on. |
-| Preview different tones | Try surprise, comfort, teasing or goodnight in Voice Studio. The app keeps a loaded model ready for consecutive requests. |
-| Manage several chats | Up to three different chats can generate replies concurrently. Messages stay ordered within each chat. Review uncertain deliveries before deciding whether to resend. |
+| Give each voice its own delivery | In Voice, select a profile and adjust pace, expression and take selection. Add pronunciations for tricky names. Previews and WeChat voice messages share the same settings. |
+| Remember who said what | Search Memory by phrase or filter by nickname, preference, recent event or shared joke. Pin a note to one member, set an expiry, and edit or remove it later. |
+| Get shorter or more thoughtful replies | Rate a recent reply or rewrite it as an example. Each chat has its own preferences. Undo up to three recent changes to statistics or ratings. |
+| Leave room for people to finish typing | Choose a reply pace in Chats. Xiaohui groups short bursts from one sender. Smart participation checks whether someone else has stepped in before sending. |
+| Draft a reply from a file | In AI Chat, attach a file and check the locally extracted text. Edit the excerpt and approve it for one generation with the selected model. |
 
-[Chat controls, privacy and delivery review](./docs/CHATS.en.md)
+[Chat settings, proactive messages and delivery review](./docs/CHATS.en.md) · [Recording, fine-tuning and listening](./docs/TRAINING.md#english-guide)
 
 ## Try it out
 
@@ -67,10 +67,17 @@ Choose from DeepSeek, OpenAI GPT, Claude, Doubao, Qwen via Alibaba Cloud Model S
 
 You can switch between text and voice in each chat. Sending voice messages requires the **BlackHole 2ch** virtual microphone and microphone access for WeChat.
 
+## Working with attachments
+
+Choose a local file up to 250 MB. Xiaohui extracts up to 4,000 characters on your Mac. A PDF can contribute its first 12 pages, a GIF up to three frames and a video up to six frames. For recordings, the first minute is analyzed for volume and pauses. A transcript is included when local speech recognition is available. Check names, dates and numbers before you use the result.
+
+A separate experimental option in Chats reads visible images and stickers in new WeChat messages. It starts off, needs Screen Recording permission and skips ambiguous messages. Recognition can miss images or misread text. The original image stays on your Mac. Extracted text or labels can reach your model and appear in history.
+
 ## Where your data goes
 
 - **On your Mac**, Voice Studio keeps reference clips, voice profiles and tuning weights. Imported originals remain where you selected them. API keys go in macOS Keychain. Chat history is stored in an unencrypted SQLite database.
 - **Your model provider** receives the message and selected context. That can include WeChat voice transcripts, selected examples, an optional style summary, relevant notes and conversation memory. API charges may apply.
+- **Attachments** stay local. Only the approved extract is sent with a manual request. Changing the text or model requires approval again. A reply may quote content from the extract.
 - **Conversation memory** can cover the last 10, 100 or 1,000 messages, or you can turn it off. “All” makes every saved message in that chat eligible for retrieval. Recent and relevant messages take priority within the model’s context window.
 - **Web search** sends queries to DuckDuckGo and Wikipedia when enabled. Keep personal details out of queries.
 

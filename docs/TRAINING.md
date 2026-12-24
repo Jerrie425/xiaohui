@@ -43,6 +43,15 @@
 
 如果提示可用时长不足，请补录不同内容。把同一段重复多次可能会被去重。音色不是身份凭证，模型无法保证还原每个发音、方言或情绪。
 
+### 把声音调到适合日常聊天
+
+选中音色，展开 **说话方式与读音**。建议先保持「随内容」和「平衡」，用同一条消息反复试听，每次只改一项。
+
+- 语速与情绪是合成偏好。「舒缓」适合安慰，「轻快」可以试问候。音色支持从录音估计音高范围、语速与停顿，供候选筛选参考。短样本可能无法可靠估计。
+- 「优先速度」会尽早采用通过检查的候选。「多挑一遍」在时间允许时最多对比四次。模型仍可能读错字或错过一句话的语气。
+- 每个音色最多保存 16 条读音。用容易读对的同音字替换读音，在试听里先检查多音字和人名。替换只作用于语音，文字记录保持原样。
+- 设置对使用该音色的所有会话生效。用同一句没录过的内容对比仅参考音和微调后，再换一条语速不同的句子复查。先核对有没有漏词，再听音色与停顿。
+
 ## English guide
 
 **Writing style.** Use [the style prompt](prompts/style.md) with your own AI and a few anonymized examples that cover different situations. The templates and app labels are in Chinese. Ask for a version 1 JSON card like the example above. In **微信自动回复 → 我的聊天方式**, preview each field before applying. This replaces the selected chat’s guide and short phrases, merges example pairs by incoming text and retains up to 30 pairs. Use 熟人 mode for examples. Matching examples can go to the chat provider. No LLM weights are updated.
@@ -50,6 +59,8 @@
 **Voice.** Only import your own recordings or recordings licensed for training, synthesis and your intended use. Let recipients know that the voice is synthetic. Install the voice pack in **声音工作室**. Select **创建音色**, choose files, name the voice and confirm permission. Use 5–12 seconds of clear, single-speaker audio for a reference voice, or 1–5 minutes for on-device tuning. Tuning needs at least 30 usable seconds across at least four clips after filtering. Select up to 24 WAV, M4A, MP3, AIFF, FLAC or CAF files totalling no more than 12 minutes and 350 MB.
 
 **Listen before sending.** Use the same new line for **仅参考音** (reference only) and **微调后** (with adapter). Try a question and a longer line with numbers. A lower loss cannot guarantee a more natural delivery. Save a quick voice separately if you prefer the reference. Preview works offline without WeChat. Select a voice per conversation in **小回的语音**. Pause automatic voice replies before training. Remove a voice from Voice Studio when permission ends. Deletion does not erase the original recordings or any copies.
+
+**Delivery and pronunciation.** Choose a voice and start with automatic pace and expression. Change one setting per listen. Candidate selection can favor speed or compare up to four takes if time permits. When enough clean audio is available, the app estimates pacing, pauses and pitch range to help select takes. Each voice can store up to 16 pronunciation substitutions. They affect speech only and apply to previews and all chats using that voice. Test short and long lines that were absent from the recordings.
 
 ## Implementation notes
 

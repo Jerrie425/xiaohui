@@ -92,6 +92,32 @@ assert.equal(
 assert.equal(nextCorrection([part, echo, wrong], part, false), undefined);
 assert.equal(nextCorrection([part, msg("好的")], part, false), undefined);
 
+const open = msg("谁知道怎么导出？", "1", "x");
+const solved = msg("我知道，我已经发你了", "2", "y");
+const addressed = msg("@小回 你帮我看看", "1", "z");
+assert.equal(shouldReply(smart, open, [open, solved]), false);
+assert.equal(
+  shouldReply(smart, open, [open, { ...solved, member: "1" }]),
+  true,
+);
+assert.equal(
+  shouldReply(smart, open, [open, { ...solved, text: "我也想知道" }]),
+  true,
+);
+assert.equal(shouldReply(smart, addressed, [addressed, solved]), true);
+assert.equal(shouldReply(groupRule(), open, [open, solved]), true);
+assert.equal(
+  nextCorrection([part, msg("还有就是时间变了")], part, false)?.text,
+  "还有就是时间变了",
+);
+assert.equal(
+  shouldReply(mentions, { ...msg("@Mia (A)+"), kind: "picture" }, []),
+  false,
+);
+assert.equal(
+  shouldReply(smart, { ...msg("大家知道几点吗？"), kind: "picture" }, []),
+  false,
+);
 const pool = new RoomPool(3),
   active = new Set(),
   starts = [];

@@ -1,4 +1,6 @@
 import { tr, statusText } from "./locale";
+import SpeechEditor from "./SpeechEditor";
+import { clearSpeech } from "./speech";
 import { useEffect, useRef, useState } from "react";
 import {
   AudioLines,
@@ -177,6 +179,7 @@ export default function VoiceStudio() {
       update(r);
       if (op === "studioPick" || op === "studioClear") agree(false);
       if (op === "studioDelete") {
+        clearSpeech(args.id);
         visit("new");
         window.dispatchEvent(new Event("studio-changed"));
       }
@@ -541,6 +544,7 @@ export default function VoiceStudio() {
                   {voice.mode === "tune" ? tr("微调后") : tr("合成试听")}
                 </button>
               </div>
+              <SpeechEditor key={view} voice={view} locked={locked} />
               {voice.metrics && (
                 <details className="studio-metrics">
                   <summary>{tr("查看训练结果")}</summary>

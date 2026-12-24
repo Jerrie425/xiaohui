@@ -1,4 +1,4 @@
-import { learned, profileOf, train, forSpeaker } from "./learning";
+import { guidance, train, forSpeaker } from "./learning";
 import {
   RoomPool,
   addressesSomeoneElse,
@@ -6,7 +6,7 @@ import {
   nextCorrection,
   type Encounter,
 } from "./participation";
-import { readTurn, combine, type Bubble } from "./turn";
+import { readTurn, sendDelay, combine, type Bubble } from "./turn";
 import { canonical, planReply, replyPart } from "./replyParts";
 import { due, reserve, pauseFollowUp, type Activity } from "./schedule";
 import {
@@ -16,6 +16,7 @@ import {
   type Session,
   type LibraryRequest,
 } from "./memory";
+import { withSpeech, clearSpeech } from "./speech";
 import { invoke } from "@tauri-apps/api/core";
 
 export type Target = {
@@ -106,6 +107,7 @@ export function clearDelivery() {
   for (const k of Object.keys(localStorage)) {
     if (k.startsWith("wechat.voice.v1.activity.")) localStorage.removeItem(k);
   }
+  clearSpeech();
   forgetAll();
 }
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -117,7 +119,7 @@ export async function wx<T = Target>(
 ): Promise<T> {
   const v = JSON.parse(
     await invoke<string>("wechat", {
-      payload: JSON.stringify({ op, ...args }),
+      payload: JSON.stringify({ op, ...withSpeech(op, args) }),
     }),
   );
   if (v.error)
@@ -317,6 +319,16 @@ export async function runQueue(
       if (!known.has(b.id) && i >= start) pendingDirection.add(b.id);
       known.add(b.id);
       if (b.side === "unknown") continue;
+      if (
+        b.kind === "picture" &&
+        (!session.pictures ||
+          first ||
+          b.side !== "in" ||
+          (!session.direct && (!b.member || session.group.mode === "mention")))
+      ) {
+        pendingDirection.delete(b.id);
+        continue;
+      }
       if (b.kind === "voice") {
         if (!session.listen || b.side !== "in") {
           pendingDirection.delete(b.id);
@@ -477,6 +489,7 @@ export async function runQueue(
       },
       session.direct,
       Date.now(),
+      session.pace,
     );
   }
   async function waitForTurn(first: Bubble) {
@@ -736,7 +749,7 @@ export async function runQueue(
     opening = false,
   ) {
     const r = await p.generate({
-      online: !!source && session.online,
+      online: !!source && session.online && source.kind !== "picture",
       text: source?.text || (opening ? "主动开场" : "主动续聊"),
       auto: {
         ticket,
@@ -748,12 +761,13 @@ export async function runQueue(
         direct: session.direct,
         examples: session.examples,
         guide: session.guide,
-        style_summary: session.learn ? profileOf(learned(session.key)) : "",
+        style_summary: guidance(session.key, session.learn),
         reminders: session.enabled
           ? forSpeaker(session.notes, source?.member)
           : [],
         corrections: session.corrections,
         transcribed: source?.kind === "voice",
+        picture: source?.kind === "picture",
         spoken: wantsVoice(),
         relationship: session.relationship,
         split: session.split,
@@ -780,6 +794,31 @@ export async function runQueue(
       raw: events.map((v) => v.text || "").join(""),
       tail,
     };
+  }
+  function yieldedToGroup(id: string, source: Bubble, job: Entry) {
+    if (
+      !session.direct &&
+      session.group.mode !== "all" &&
+      job.state === "generated" &&
+      !job.part &&
+      ![...(job.earlier || []), id].some((key) => {
+        const row =
+          key === id
+            ? source
+            : current.items.find((r) => r.id === key && r.side === "in");
+        return (
+          !!row && shouldReply(session.group, row, current.items, encounter)
+        );
+      })
+    ) {
+      update(id, { state: "ignored" });
+      received.delete(id);
+      replies.delete(id);
+      together.delete(id);
+      session.onEvent("按群聊规则跳过，已取消待发回复");
+      return true;
+    }
+    return false;
   }
   async function generate(parts: Bubble[]) {
     const source = combine(parts);
@@ -1025,25 +1064,7 @@ export async function runQueue(
         job = { state: "queued" };
         update(id, job);
       }
-      if (
-        !session.direct &&
-        session.group.mode !== "all" &&
-        job.state === "generated" &&
-        !job.part &&
-        ![...(job.earlier || []), id].some((key) => {
-          const row =
-            key === id
-              ? source
-              : current.items.find((r) => r.id === key && r.side === "in");
-          return (
-            !!row && shouldReply(session.group, row, current.items, encounter)
-          );
-        })
-      ) {
-        update(id, { state: "ignored" });
-        received.delete(id);
-        continue;
-      }
+      if (yieldedToGroup(id, source, job)) continue;
       let reply = await proposal(id, job);
       job = ledger.get(id)!;
       if (!valid()) return;
@@ -1090,11 +1111,12 @@ export async function runQueue(
           : "即将回复所选会话…",
       );
       await wait(
-        next.part
-          ? 850 + Math.random() * 1250
-          : next.spoken || next.earlier?.length
-            ? 280
-            : 1600 + Math.random() * 600,
+        sendDelay(
+          reply,
+          next.part || 0,
+          !!next.spoken || !!next.earlier?.length,
+          session.pace,
+        ),
       );
       if (!valid()) return;
       await scan();
@@ -1102,6 +1124,7 @@ export async function runQueue(
       if (current.draft && (current.draft !== reply || !job.resume)) continue;
       if (cancelled.has(id) || resolving) continue;
       const prepared = ledger.get(id)!;
+      if (yieldedToGroup(id, source, prepared)) continue;
       const corrected = nextCorrection(current.items, source, session.direct);
       if (
         corrected &&

@@ -36,6 +36,7 @@ window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{
  const {op,pin,id,text}=data;
  ops.push(op);
  if(op.startsWith("studio"))return JSON.stringify({installed:true,busy:false,voices:[],selection:{},job:{stage:"idle"}});
+ if(op==="materialPick")return JSON.stringify({kind:"image",text:"Weekend Book Club",limited:false});
  if(op==="list")return JSON.stringify({items:[{name:"Book Club",id:"A"},{name:"Studio",id:"B"}]});
  if(op==="choose")return JSON.stringify({name:id==="A"?"Book Club":"Studio",pin:id,direct:false,memoryId:id.repeat(32)});
  const room=rooms[pin];
@@ -86,13 +87,14 @@ def test_rooms_ui(isolated_backend, monkeypatch, tmp_path, launch_ui):
         if "taking over" in msg:
             while not release.is_set():
                 await asyncio.sleep(0.01)
-        yield "好啊，等你", None
+        yield "I’ll grab a table by the window. See you at ten!", None
 
     monkeypatch.setattr(a, "vault", Fake)
     monkeypatch.setattr(a.DeepSeek, "generate", reply)
     with TestClient(a.app, headers={"Authorization": "Bearer " + a.token}) as client:
         result = client.post(
-            "/api/v1/models", json={"display_name": "Test Model", "model_id": "fixture"}
+            "/api/v1/models",
+            json={"display_name": "DeepSeek", "model_id": "deepseek-chat"},
         )
         assert result.is_success
         key = result.json()["id"]
@@ -156,6 +158,8 @@ def test_rooms_ui(isolated_backend, monkeypatch, tmp_path, launch_ui):
             page.reload()
             expect(button("Select chat")).to_be_visible()
             shot("english")
+            click("Memory Center")
+            expect(page.locator(".memory-intro")).to_be_visible()
             click("Voice Studio")
             expect(button("Create voice")).to_be_visible()
             shot("studio")
@@ -172,9 +176,28 @@ def test_rooms_ui(isolated_backend, monkeypatch, tmp_path, launch_ui):
             click("Switch to English")
             expect(draft).to_have_value("好友消息，不翻译")
             shot("chat")
+            click("Attach")
+            extract = page.get_by_label("Extracted text")
+            expect(extract).to_have_value("Weekend Book Club")
+            permission = page.get_by_role(
+                "checkbox", name="For this reply", exact=False
+            )
+            expect(permission).not_to_be_checked()
+            permission.check()
+            extract.fill("Book club start at 7")
+            expect(permission).not_to_be_checked()
+            assert not calls
+            shot("material")
+            click("Remove attachment")
+            expect(extract).to_have_count(0)
             click("Auto-reply")
             page.get_by_label("WeChat chats", exact=True).select_option("A")
+            page.locator(".picture-tools summary").click()
+            expect(
+                page.get_by_role("checkbox", name="Read new images", exact=False)
+            ).not_to_be_checked()
             page.get_by_label("Group replies", exact=True).select_option("mention")
+            expect(page.locator(".picture-tools")).to_have_count(0)
             page.get_by_label("My group nickname", exact=True).fill("Robin")
             page.locator(".learned summary").click()
             page.get_by_label("Learn from new text I type myself").check()
@@ -186,25 +209,75 @@ def test_rooms_ui(isolated_backend, monkeypatch, tmp_path, launch_ui):
                 "e=>e.scrollIntoView({block:'start'})"
             )
             shot("group")
+            page.get_by_label("Reply pace", exact=True).select_option("patient")
+            click("Memory Center")
+            expect(page.locator(".desk-head h2")).to_have_text("Book Club")
+            page.locator(".desk-sections button").nth(1).click()
+            expect(page.locator(".desk-item")).to_contain_text(
+                "Prefers weekend meetings"
+            )
+            click("Edit note")
+            expect(page.locator(".note-editor textarea")).to_have_value(
+                "Prefers weekend meetings"
+            )
+            page.locator(".note-editor textarea").fill(
+                "Prefers weekend meetings with coffee"
+            )
+            click("Save note")
+            expect(page.locator(".desk-item")).to_contain_text("with coffee")
+            shot("notes")
+            click("Chat settings")
+            expect(page.get_by_label("Reply pace", exact=True)).to_have_value("patient")
+            page.get_by_label("Reply pace", exact=True).select_option("fast")
             auth()
             page.wait_for_function("rooms.A.scans>0")
             page.evaluate("arrive('A','1','@SomeoneElse how are you?')")
             page.wait_for_function("rooms.A.scans>5")
             assert not calls
-            page.evaluate("arrive('A','2','@Robin hello')")
+            page.evaluate(
+                "arrive('A','2','@Robin coffee before book club on Saturday?')"
+            )
             page.wait_for_function("rooms.A.sent.length===1")
             assert len(calls) == 1 and "Prefers weekend meetings" in str(calls[0][1])
             assert page.evaluate("rooms.A.sent[0].id") == "A2"
             assert not page.evaluate("rooms.A.canInitiate")
             page.locator(".feedback summary").click()
+            click("Warmer")
+            expect(button("Warmer")).to_have_attribute("aria-pressed", "true")
             click("Edit example")
             page.get_by_label("How I would say it").fill("好呀，正好想去")
             click("Save example")
             page.evaluate("arrive('A','3','On my way','out')")
             page.wait_for_function(
-                "Object.keys(localStorage).some(k=>k.includes('.learn.') && JSON.parse(localStorage[k]).some(r=>r.id==='A3'))"
+                "Object.keys(localStorage).some(k=>k.includes('.learn.') && JSON.parse(localStorage[k]).rows.some(r=>r.id==='A3'))"
             )
             assert "On my way" not in page.evaluate("JSON.stringify(localStorage)")
+            click("Memory Center")
+            expect(page.locator(".desk-list .desk-item")).to_have_count(2)
+            page.get_by_label("Search this chat’s memory").fill("Robin")
+            expect(page.locator(".desk-list .desk-item")).to_have_count(1)
+            page.get_by_label("Search this chat’s memory").fill("missing")
+            expect(
+                page.get_by_text("No matching messages", exact=False)
+            ).to_be_visible()
+            page.get_by_label("Search this chat’s memory").fill("")
+            expect(page.locator(".desk-list .desk-item")).to_have_count(2)
+            expect(button("Save as note")).to_be_disabled()
+            shot("memory")
+            page.locator(".desk-sections button").nth(2).click()
+            expect(page.locator(".training-panel")).to_contain_text("A warmer tone")
+            shot("learning")
+            page.locator(".training-panel button").first.click()
+            expect(page.locator(".training-numbers b").first).to_have_text("0")
+            assert page.evaluate("rooms.A.armed")
+            assert len(calls) == 1
+            for width in [390, 680, 1180]:
+                page.set_viewport_size({"width": width, "height": 780})
+                shot("learn-" + str(width))
+                assert page.evaluate(
+                    """()=>[...document.querySelectorAll('.memory-desk,.nav-row,.training-panel,.desk-sections')].every(n=>n.scrollWidth<=n.clientWidth+2)"""
+                )
+            click("Chat settings")
             click("Add chat")
             page.get_by_label("WeChat chats", exact=True).select_option("B")
             auth()
@@ -232,6 +305,11 @@ def test_rooms_ui(isolated_backend, monkeypatch, tmp_path, launch_ui):
             expect(page.locator(".home-metrics dd").first).to_have_text("2")
             expect(page.locator(".home-metrics dd").nth(1)).to_have_text("1")
             shot("active")
+            click("切换到简体中文")
+            expect(button("全部暂停")).to_be_visible()
+            shot("chats")
+            click("Switch to English")
+            expect(button("Pause all")).to_be_visible()
             page.set_viewport_size({"width": 800, "height": 630})
             shot("compact")
             click("Pause all")

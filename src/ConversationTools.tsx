@@ -1,11 +1,15 @@
 import { tr, statusText, useLanguage } from "./locale";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { BookOpen, ChevronRight, Check, Plus, X } from "lucide-react";
 import { canonical, replyPart } from "./replyParts";
 import type { Props, Review, Resolve, Recent, Resolution } from "./delivery";
 import {
   clearLearning,
-  learned,
+  training,
+  vote,
+  rewind,
+  hints,
+  choices,
   profileOf,
   train,
   privateLine,
@@ -200,34 +204,61 @@ export function ReviewList({
 }
 
 export function Feedback({
+  room,
   items,
   save,
 }: {
   items: Recent[];
+  room: string;
   save: (pair: { incoming: string; reply: string }) => void;
 }) {
   const [target, select] = useState<Recent>(),
     [value, edit] = useState(""),
     [done, saved] = useState(false);
+  const [progress, update] = useState(() => training(room));
   if (!items.length) return null;
   return (
     <details className="feedback">
       <summary>{tr("最近回复 · 教小回怎么说")}</summary>
+      <small>
+        {tr(
+          "评价只保留选项和长度档位。偏好会影响本会话后续回复，再点一次取消。",
+        )}
+      </small>
       {items.map((t) => (
-        <div key={t.id} className="reply-example">
-          <div>
-            <small>{t.incoming.slice(0, 160)}</small>
-            <p>{t.answer.slice(0, 180)}</p>
+        <div key={t.id} className="example-wrapper">
+          <div className="reply-example">
+            <div>
+              <small>{t.incoming.slice(0, 160)}</small>
+              <p>{t.answer.slice(0, 180)}</p>
+            </div>
+            <button
+              onClick={() => {
+                select(t);
+                edit(t.answer.slice(0, 160));
+                saved(false);
+              }}
+            >
+              {tr("不像我")}
+            </button>
           </div>
-          <button
-            onClick={() => {
-              select(t);
-              edit(t.answer.slice(0, 160));
-              saved(false);
-            }}
-          >
-            {tr("不像我")}
-          </button>
+          <div className="vote-options">
+            {choices.map((value, i) => (
+              <button
+                key={value}
+                aria-pressed={progress.votes.some(
+                  (v) => v.id === t.id && v.value === value,
+                )}
+                onClick={() =>
+                  update(vote(room, t.id, value, Array.from(t.answer).length))
+                }
+              >
+                {tr(
+                  ["像我", "再短些", "多讲点", "更体贴", "说重点", "少追问"][i],
+                )}
+              </button>
+            ))}
+          </div>
         </div>
       ))}
       {target && (
@@ -279,7 +310,15 @@ export function PersonalMemory({
   turns: Preview[];
   save: (v: Partial<Preferences>) => void;
 }) {
-  const [rows, setRows] = useState(() => learned(room));
+  const [state, update] = useState(() => training(room));
+  const rows = state.rows;
+  useEffect(() => {
+    function refresh(e: Event) {
+      if ((e as CustomEvent).detail === room) update(training(room));
+    }
+    window.addEventListener("xiaohui-training", refresh);
+    return () => window.removeEventListener("xiaohui-training", refresh);
+  }, [room]);
   const [note, setNote] = useState(""),
     [days, setDays] = useState(0),
     [member, setMember] = useState(""),
@@ -357,11 +396,22 @@ export function PersonalMemory({
               tr("至少需要 3 条可用样本")}
           </span>
         </div>
-        {!!rows.length && (
+        {!!state.votes.length && (
+          <p className="vote-summary">
+            {tr("回复偏好")} · {state.votes.length}{" "}
+            <span>{hints(state.votes).map(tr).join(" · ")}</span>
+          </p>
+        )}
+        {!!state.undo.length && (
+          <button onClick={() => update(rewind(room))}>
+            {tr("撤销上次学习")} · {state.undo.length}
+          </button>
+        )}
+        {!!(rows.length || state.votes.length || state.undo.length) && (
           <button
             onClick={() => {
               clearLearning(room);
-              setRows([]);
+              update(training(room));
             }}
           >
             {tr("清除口吻统计")}
@@ -394,15 +444,14 @@ export function PersonalMemory({
             <button
               disabled={!chosen.length}
               onClick={() => {
-                setRows(
-                  train(
-                    room,
-                    chosen.map((t) => ({
-                      id: "history:" + t.id,
-                      text: t.text,
-                    })),
-                  ),
+                train(
+                  room,
+                  chosen.map((t) => ({
+                    id: "history:" + t.id,
+                    text: t.text,
+                  })),
                 );
+                update(training(room));
                 mark([]);
               }}
             >

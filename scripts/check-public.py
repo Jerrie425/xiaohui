@@ -56,6 +56,8 @@ def examine(path, raw):
                 "assets/readme/demo.png",
                 "assets/readme/welcome.png",
                 "assets/readme/chats.png",
+                "assets/readme/memory.png",
+                "assets/readme/chats.en.png",
             }
             or (
                 str(p.parent) == "src-tauri/icons"

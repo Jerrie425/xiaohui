@@ -16,13 +16,21 @@ Use your exact group nickname without @. Duplicated names, forwarded text or hid
 
 ## Manage memory
 
-- Check whether you want to continue the previous memory. Starting with that box unchecked clears prior memory and imported text for the chat. Review it first.
+- When a chat has saved messages, select **Continue with** or turn memory off before restarting. Turning memory off keeps those messages without reading or updating them. To start over, open **Review previous memory**, choose **Clear memory, keep history** and confirm. This cannot be undone. The original WeChat messages remain intact.
+- In Memory, search local messages and filter by topic. The labels are approximate and can miss informal expressions or rhetorical questions. Personal cues in a group draw on the identified sender’s own messages. The recent group conversation still provides shared context. Unknown senders get no personal cues.
+- Rate recent replies to adjust length, warmth, directness or follow-up questions. The last 30 ratings stay local and the latest 12 inform the style prompt. Explicit preferences still apply with automatic learning off. Undo up to three changes to ratings or statistics in Memory. Written examples are managed separately.
 - **All** makes all saved messages in the chat eligible for retrieval. Each request prioritizes recent and relevant text. Changing the range alone preserves the records.
 - Style learning starts off. When enabled, it uses new text attributed to you while the chat is running, plus messages you explicitly select from imports. Only select your own writing. An outgoing bubble alone cannot prove who wrote it.
 - The extra learning record keeps fingerprints and statistics for up to 120 samples. It tracks length, punctuation, emoji and expressions from a fixed vocabulary. A summary needs at least three samples. Turn learning off to stop collection and sharing of the summary. Use **Clear statistics** to erase it.
 - **Edit example** saves your correction in this chat. Up to 30 pairs are kept. Saving an example sends nothing to WeChat.
 - Keep up to 12 notes for the chat or an identified member. A request uses at most six applicable notes, prioritizing the current member. Expired notes are excluded. Check member matches when names change or overlap.
 - Your model provider can receive the style summary, applicable notes, examples and selected memory. Exclude credentials and private details. Chats are stored in local SQLite. Preferences and learning statistics use app-local storage and are excluded from backups, as are voice profiles.
+
+## Reply pace and images
+
+Natural pacing leaves a little more time for unfinished messages. Choose a quicker pace for short exchanges, or a longer wait for messages sent in pieces. Smart participation checks for intervening replies. Bursts from different group members stay separate.
+
+Experimental image and sticker recognition starts off and needs Screen Recording permission. It checks only identifiable image areas in visible new messages and is unavailable in mentions-only mode. The image is neither saved nor uploaded. Extracted words and visual labels can enter model context and chat history. Recognition can miss or misread images. Confirm that participants agree before enabling it.
 
 ## Proactive messages and pausing
 

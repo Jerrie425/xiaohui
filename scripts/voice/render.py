@@ -334,7 +334,183 @@ def cue_for(mood):
     return "reflect"
 
 
-def qingyu_settings(line, mood, attempt=0, reference=None):
+def speech_options(raw):
+    """Closed enums only. Custom words never become instructions."""
+    if not isinstance(raw, dict):
+        return {}
+    allowed = {
+        "pace": ("easy", "brisk"),
+        "tone": ("restrained", "expressive"),
+        "quality": ("fast", "best"),
+    }
+    options = {
+        key: raw[key] for key, values in allowed.items() if raw.get(key) in values
+    }
+    words = {}
+    entries = raw.get("lexicon")
+    if isinstance(entries, list):
+        for entry in entries[:16]:
+            if not isinstance(entry, list) or len(entry) != 2:
+                continue
+            key, val = entry
+            if (
+                isinstance(key, str)
+                and isinstance(val, str)
+                and re.fullmatch(r"[\u3400-\u9fffA-Za-z]{1,14}", key)
+                and re.fullmatch(r"[\u3400-\u9fff]{1,14}", val)
+                and not re.search(
+                    r"密码|口令|验证码|密钥|身份证|银行卡|电话|住址", key + val
+                )
+            ):
+                words.setdefault(key, val)
+    if words:
+        options["lexicon"] = words
+    return options
+
+
+def pronounce(line, options):
+    words = options.get("lexicon", {})
+    if not words:
+        return line
+
+    def token(k):
+        return (
+            (r"(?<![A-Za-z])" if k[0].isascii() else "")
+            + re.escape(k)
+            + (r"(?![A-Za-z])" if k[-1].isascii() else "")
+        )
+
+    pattern = "|".join(token(k) for k in sorted(words, key=len, reverse=True))
+    spoken = re.sub(pattern, lambda match: words[match[0]], line)
+    # One pass, longest match first. Never shorten the original utterance
+    # to accommodate expansions, or split a word inside a larger English name.
+    return spoken if len(spoken) <= max(len(line), 90) else line
+
+
+def delivery_preferences(mood, options):
+    prefs = []
+    if options.get("pace") == "easy":
+        prefs.append("语速稍缓，在意群之间自然换气，字与字连起来")
+    elif options.get("pace") == "brisk" and mood not in {"care", "soft", "think"}:
+        prefs.append("清楚利落，节奏轻快，尾音别拖长")
+    if options.get("tone") == "restrained":
+        prefs.append("表达克制，音量均匀，起伏轻一点")
+    elif options.get("tone") == "expressive" and mood not in {
+        "care",
+        "soft",
+        "think",
+        "vent",
+        "dry",
+    }:
+        prefs.append("口语感强，重读最有感触的词，尾句自然放松")
+    return "，".join(prefs)
+
+
+def learn_cadence(clips):
+    """Save aggregate pacing and pitch only. Never retain the learning text."""
+    import numpy as np
+    from statistics import median
+
+    values = []
+    for path, text in clips[:100]:
+        try:
+            with wave.open(str(path), "rb") as stream:
+                rate = stream.getframerate()
+                if (
+                    stream.getsampwidth() != 2
+                    or stream.getnchannels() != 1
+                    or stream.getnframes() > rate * 14
+                ):
+                    continue
+                x = (
+                    np.frombuffer(
+                        stream.readframes(stream.getnframes()), dtype="<i2"
+                    ).astype(np.float32)
+                    / 32768.0
+                )
+            stats = measure(x, rate)
+            count = len(re.findall(r"[\u3400-\u9fff]", text))
+            if count < 5 or not 75 < stats["hz"] < 370:
+                continue
+            values.append(
+                [stats["hz"], stats["span"], stats["gap"], count / stats["seconds"]]
+            )
+        except (wave.Error, OSError, ValueError, EOFError):
+            continue
+    if len(values) < 4:
+        return {}
+    return {
+        k: round(median(row[i] for row in values), 3)
+        for i, k in enumerate(("pitch", "range", "pause", "speed"))
+    }
+
+
+def cadence_for(reference):
+    if not isinstance(reference, Path) or reference.name != "reference.wav":
+        return {}
+    try:
+        from profiles import check_file
+
+        file = reference.with_name("manifest.json")
+        check_file(file, 8192)
+        profile = json.loads(file.read_text())["cadence"]
+        fields = {
+            "pitch": (70, 390),
+            "range": (0.0, 26.0),
+            "pause": (0.0, 2.0),
+            "speed": (1.0, 10.0),
+        }
+        if all(
+            type(profile[k]) in (int, float) and lo <= profile[k] <= hi
+            for k, (lo, hi) in fields.items()
+        ):
+            return {k: profile[k] for k in fields}
+    except (ValueError, KeyError, TypeError, OSError):
+        pass
+    return {}
+
+
+def cadence_cost(line, mood, stats, profile, options):
+    # A preference among otherwise usable takes. Never pitch-shift the signal.
+    if not profile or not stats["hz"]:
+        return 0.0
+    count = len(re.findall(r"[\u3400-\u9fff]", line))
+    expressive = mood in {"happy", "laugh", "tease", "surprise", "cute", "ask"}
+    gentle = mood in {"soft", "think", "care"}
+    offset = 0.7 if expressive else -0.7 if gentle else 0.0
+    semitones = 12 * math.log2(stats["hz"] / profile["pitch"])
+    cost = max(0.0, abs(semitones - offset) - 0.75) * 0.041
+    if count >= 5:
+        target = profile["range"] * (1.1 if expressive else 0.85 if gentle else 1)
+        cost += max(0.0, abs(stats["span"] - target) - 1.55) * 0.032
+        if re.search(r"[，。？,！!?…].{3,}", line) and count > 9:
+            cost += min(
+                0.12, max(0.0, abs(profile["pause"] - stats["gap"]) - 0.1) * 0.38
+            )
+        if not options.get("pace") and not re.search("[a-zA-Z0-9]", line):
+            target = profile["speed"] * (0.92 if gentle else 1)
+            cost += max(0.0, abs(target - count / stats["seconds"]) - 0.4) * 0.049
+    return min(0.49, cost)
+
+
+def pacing_cost(line, mood, stats, options):
+    count = len(re.findall(r"[\u3400-\u9fff]", line))
+    if (
+        not options
+        or count < 6
+        or re.search(r"[a-zA-Z\d]", line)
+        or not stats["seconds"]
+    ):
+        return 0.0
+    pace = options.get("pace")
+    if pace == "easy":
+        return min(0.27, max(0, count / stats["seconds"] - 4.15) * 0.11)
+    if pace == "brisk" and mood not in {"care", "soft", "think"}:
+        return min(0.27, max(0, 4.65 - count / stats["seconds"]) * 0.11)
+    return 0.0
+
+
+def qingyu_settings(line, mood, attempt=0, reference=None, options=None):
     """Never mix a transcribed continuation with an inline direction.
     VoxCPM can read directions aloud after continuation audio."""
     if (
@@ -371,6 +547,13 @@ def qingyu_settings(line, mood, attempt=0, reference=None):
             note = "日常聊天，" + tone
         else:
             note = f"像给朋友发语音一样，语速稍快，{tone}，语气自然"
+        preference = delivery_preferences(mood, options or {})
+        if preference:
+            note = (
+                note.replace("语速稍快，", "").replace("语速适中，", "")
+                + "，"
+                + preference
+            )
         args.update(instruct=note, cfg_value=2.3 if attempt or mood == "agree" else 2.0)
     if attempt != 2:
         line = connected(line, mood)
@@ -378,11 +561,11 @@ def qingyu_settings(line, mood, attempt=0, reference=None):
     return args
 
 
-def donated_take(model, line, mood, attempt, reference=None):
+def donated_take(model, line, mood, attempt, reference=None, options=None):
     import numpy as np
     from scipy.signal import resample_poly
 
-    args = qingyu_settings(line, mood, attempt, reference)
+    args = qingyu_settings(line, mood, attempt, reference, options)
     result = next(model.generate(**args))
     # 160 ms per audio patch. Reaching the cap may cut off the ending.
     source = np.asarray(result.audio, dtype=np.float32).reshape(-1)
@@ -646,6 +829,11 @@ def transcript_cost(line, heard):
         "语速稍快",
         "语气自然",
         "语速适中",
+        "在意群之间自然换气",
+        "重读最有感触的词",
+        "尾音别拖长",
+        "表达克制",
+        "口语感强",
         "日常聊天",
         *TONE.values(),
         *(text for _, text, _ in CUES.values()),
@@ -720,12 +908,15 @@ def balance(x, rate, db, mood="plain"):
     return y
 
 
-def select_take(model, line, mood, deadline, reference=None):
+def select_take(model, line, mood, deadline, reference=None, options=None):
     import mlx.core as mx
 
     best = None
     longest = 0
-    for attempt in range(3):
+    options = options or {}
+    selection = options.get("quality", "balanced")
+    cadence = cadence_for(reference)
+    for attempt in range(4 if selection == "best" else 3):
         now = time.monotonic()
         if attempt and now + max(3.0, longest * 1.25) > deadline:
             break
@@ -736,7 +927,7 @@ def select_take(model, line, mood, deadline, reference=None):
             seed = int.from_bytes(os.urandom(4), "little")
         mx.random.seed(seed)
         try:
-            x, rate = donated_take(model, line, mood, attempt, reference)
+            x, rate = donated_take(model, line, mood, attempt, reference, options)
             if reference is None and low_background_voice(x, rate):
                 raise ValueError("unexpected secondary pitch")
             stats = measure(x, rate)
@@ -752,12 +943,23 @@ def select_take(model, line, mood, deadline, reference=None):
         if cost < 1.15:
             x = balance(x, rate, db, mood)
             words = transcript_cost(line, recognize(x, rate))
-            total = cost + words
-            if total < 1.15 and (best is None or total < best[0]):
+            total = (
+                cost
+                + words
+                + pacing_cost(line, mood, stats, options)
+                + cadence_cost(line, mood, stats, cadence, options)
+            )
+            if cost + words < 1.15 and (best is None or total < best[0]):
                 best = (total, x, rate)
         longest = max(longest, time.monotonic() - now)
-        if best is not None and (
-            (attempt >= 1 and best[0] < 0.32) or (len(line) > 32 and best[0] < 0.13)
+        if best is not None and selection == "fast" and best[0] < 0.32:
+            break
+        if (
+            best is not None
+            and selection == "balanced"
+            and (
+                (attempt >= 1 and best[0] < 0.32) or (len(line) > 32 and best[0] < 0.13)
+            )
         ):
             break
     if best is None:
@@ -785,12 +987,15 @@ def render(model, request, path, deadline=None):
 
 def write_take(model, request, path, deadline, reference):
     line, mood = prepare(request["text"], request.get("context", "")[:160])
+    options = speech_options(request.get("speechOptions"))
+    line = pronounce(line, options)
     x, rate = select_take(
         model,
         line,
         mood,
         deadline if deadline is not None else time.monotonic() + 44,
         reference,
+        options,
     )
     with wave.open(str(path) if isinstance(path, Path) else path, "wb") as w:
         w.setparams((1, 2, rate, 0, "NONE", "not compressed"))
